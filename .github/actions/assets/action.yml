@@ -3,7 +3,7 @@ description: Install npm dependencies and build static/ (needed before any cargo
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version-file: .node-version
         cache: npm
