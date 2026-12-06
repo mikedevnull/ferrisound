@@ -5,6 +5,12 @@
 <h1 align="center">ferrisound</h1>
 <p align="center"><em>Tap a tag. Hear your music.</em></p>
 
+> [!WARNING]
+> Ferrisound does not work yet. Not a little, not at all. If you tap a tag today, you will hear silence.
+> The project is under heavy construction, and you can't use it for anything right now.
+> Please wait for the first release with a proper version number. Until then, you're welcome to look around and read the code.
+> Thanks for stopping by, and see you at the first release!
+
 Ferrisound turns everyday objects into music buttons. Tap a tag on a reader, and your chosen album, playlist, or radio station starts playing on your speakers. It's built for kids, grandparents, and anyone who'd rather grab a figure than scroll through a phone. You set it up once in a simple web portal, and after that it just works. It runs on Lyrion, so your existing music library and streaming services come along for the ride.
 
 Stack: Rust · actix-web · sqlx (SQLite) · askama · htmx
