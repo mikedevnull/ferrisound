@@ -65,7 +65,7 @@ jobs:
           key: e2e
       - uses: ./.github/actions/assets
       - name: Cache Playwright driver and browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .playwright-driver
