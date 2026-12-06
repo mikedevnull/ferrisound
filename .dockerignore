@@ -1,0 +1,10 @@
+target/
+.git/
+.github/
+.vscode/
+*.db
+*.db-*
+.env
+ferrisound.toml
+node_modules/
+static/

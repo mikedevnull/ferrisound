@@ -1,0 +1,19 @@
+{
+  "name": "ferrisound-assets",
+  "private": true,
+  "description": "Frontend assets for ferrisound (built into static/, embedded into the binary)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:css && npm run build:vendor",
+    "build:css": "tailwindcss -i assets/app.css -o static/app.css --minify",
+    "build:vendor": "node -e \"const fs=require('fs');fs.mkdirSync('static',{recursive:true});fs.copyFileSync('node_modules/htmx.org/dist/htmx.min.js','static/htmx.min.js')\"",
+    "watch:css": "tailwindcss -i assets/app.css -o static/app.css --watch=always"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "htmx.org": "^2.0.11",
+    "tailwindcss": "^4.3.5"
+  }
+}

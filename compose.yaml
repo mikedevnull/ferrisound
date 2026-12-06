@@ -1,0 +1,14 @@
+services:
+  ferrisound:
+    image: ghcr.io/mikedevnull/ferrisound:latest
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      FERRISOUND__LYRION__URL: http://lyrion:9000
+    volumes:
+      - ferrisound-data:/data
+    restart: unless-stopped
+
+volumes:
+  ferrisound-data:

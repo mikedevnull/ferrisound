@@ -1,0 +1,16 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "vadimcn.vscode-lldb",
+    "tamasfe.even-better-toml",
+    "fill-labs.dependi",
+    "usernamehw.errorlens",
+    "askama-rs.askama",
+    "otovo-oss.htmx-tags",
+    "bradlc.vscode-tailwindcss",
+    "ms-azuretools.vscode-docker",
+    "github.vscode-github-actions",
+    "editorconfig.editorconfig",
+    "nefrob.vscode-just-syntax"
+  ]
+}

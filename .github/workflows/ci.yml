@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Lint
+    runs-on: ubuntu-latest
+    env:
+      # These jobs never launch a browser; skip the ~130 MB Playwright driver download.
+      PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/assets
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+  test:
+    name: Build & test
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/assets
+      - run: cargo build --locked --all-targets
+      - run: cargo test --locked
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_DRIVER_CACHE_DIR: ${{ github.workspace }}/.playwright-driver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - uses: ./.github/actions/assets
+      - name: Cache Playwright driver and browsers
+        uses: actions/cache@v4
+        with:
+          path: |
+            .playwright-driver
+            ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Install Playwright browsers
+        run: cargo run --locked --example install-browsers -- chromium --with-deps
+      - name: Run e2e tests
+        run: cargo test --locked --features e2e --test e2e

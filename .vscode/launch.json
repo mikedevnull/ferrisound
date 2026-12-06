@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug ferrisound",
+      "cargo": {
+        "args": ["build", "--bin=ferrisound"],
+        "filter": { "name": "ferrisound", "kind": "bin" }
+      },
+      "cwd": "${workspaceFolder}",
+      "env": { "RUST_LOG": "ferrisound=debug,actix_web=info" }
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug unit tests",
+      "cargo": {
+        "args": ["test", "--no-run", "--lib"],
+        "filter": { "name": "ferrisound", "kind": "lib" }
+      },
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

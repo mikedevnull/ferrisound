@@ -1,0 +1,51 @@
+[package]
+name = "ferrisound"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A web-based RFID jukebox: card readers trigger albums, artist radios and playlists on Lyrion"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/mikedevnull/ferrisound"
+publish = false
+
+[lib]
+name = "ferrisound"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrisound"
+path = "src/main.rs"
+
+[features]
+# Browser-driven end-to-end tests (needs Playwright browsers installed:
+# `cargo run --example install-browsers -- chromium`).
+e2e = []
+
+[[test]]
+name = "e2e"
+path = "tests/e2e.rs"
+required-features = ["e2e"]
+
+[dependencies]
+actix-web = "4.11"
+anyhow = "1"
+askama = "0.16"
+askama_web = { version = "0.16", features = ["actix-web-4"] }
+config = { version = "0.15", default-features = false, features = ["toml"] }
+dotenvy = "0.15"
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1"
+tracing-actix-web = "0.7"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+playwright-rs = "0.21"
+reqwest = { version = "0.12", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

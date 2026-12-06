@@ -1,0 +1,9 @@
+/* Tailwind + daisyUI entry point. Built to static/app.css by `npm run build:css`. */
+@import "tailwindcss";
+
+/* Scan templates for class names (static/ and node_modules/ are ignored by default). */
+@source "../templates";
+
+@plugin "daisyui" {
+  themes: nord --default;
+}

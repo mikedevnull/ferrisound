@@ -1,0 +1,13 @@
+name: Build frontend assets
+description: Install npm dependencies and build static/ (needed before any cargo build)
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: npm
+    - run: npm ci --no-audit --no-fund
+      shell: bash
+    - run: npm run build
+      shell: bash

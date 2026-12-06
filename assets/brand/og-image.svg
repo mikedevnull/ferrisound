@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img">
+  <title>Ferrisound</title>
+  <rect x="0" y="0" width="1200" height="630" fill="#2E3440"/>
+  <g transform="translate(120 115) scale(1.6)">
+    <polygon points="100,28 160,62 160,138 100,172 40,138 40,62" fill="none" stroke="#8FBCBB" stroke-width="8" stroke-linejoin="round"/>
+    <ellipse cx="92" cy="128" rx="16" ry="12" fill="#D08770" transform="rotate(-20 92 128)"/>
+    <rect x="102" y="62" width="7" height="68" rx="3" fill="#D08770"/>
+    <path d="M109 62 Q132 72 124 96" fill="none" stroke="#D08770" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <text x="470" y="290" font-family="sans-serif" font-size="128" font-weight="600" fill="#ECEFF4">Ferrisound</text>
+  <text x="474" y="370" font-family="sans-serif" font-size="40" fill="#88C0D0">Tap a tag. Hear your music.</text>
+</svg>

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Berlin",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "One PR for all non-major Rust crate updates",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "rust crates (non-major)"
+    },
+    {
+      "description": "One PR for all non-major GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "github actions (non-major)"
+    },
+    {
+      "description": "One PR for all non-major frontend (npm) updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "frontend (non-major)"
+    },
+    {
+      "description": "tailwindcss and its CLI must move together",
+      "matchPackageNames": [
+        "tailwindcss",
+        "@tailwindcss/{/,}**"
+      ],
+      "groupName": "tailwindcss"
+    },
+    {
+      "description": "Keep the Docker builder and runtime base images in step",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "groupName": "docker base images"
+    },
+    {
+      "description": "playwright-rs pins the Playwright driver/browsers; a bump needs a green e2e run, so keep it separate",
+      "matchPackageNames": [
+        "playwright-rs"
+      ],
+      "groupName": null
+    },
+    {
+      "description": "Keep .node-version and the Dockerfile's node image on the same version",
+      "matchPackageNames": [
+        "node"
+      ],
+      "groupName": "node"
+    }
+  ]
+}

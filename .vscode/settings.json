@@ -1,0 +1,36 @@
+{
+  "editor.formatOnSave": true,
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+
+  "[rust]": {
+    "editor.defaultFormatter": "rust-lang.rust-analyzer"
+  },
+  "[toml]": {
+    "editor.defaultFormatter": "tamasfe.even-better-toml"
+  },
+  "rust-analyzer.check.command": "clippy",
+  "rust-analyzer.cargo.features": ["e2e"],
+  "rust-analyzer.files.exclude": ["target"],
+
+  // Askama templates are Jinja-like HTML
+  "emmet.includeLanguages": {
+    "jinja-html": "html"
+  },
+
+  // Tailwind/daisyUI class completion in askama templates
+  "tailwindCSS.experimental.configFile": "assets/app.css",
+  "tailwindCSS.includeLanguages": {
+    "jinja-html": "html"
+  },
+  "files.associations": {
+    "templates/**/*.html": "jinja-html",
+    "assets/**/*.css": "tailwindcss"
+  },
+
+  "search.exclude": {
+    "target": true,
+    "node_modules": true,
+    "static": true
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "run",
+      "type": "cargo",
+      "command": "run",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "test",
+      "type": "cargo",
+      "command": "test",
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "test", "isDefault": true }
+    },
+    {
+      "label": "test e2e",
+      "type": "cargo",
+      "command": "test",
+      "args": ["--features", "e2e", "--test", "e2e"],
+      "problemMatcher": ["$rustc"],
+      "group": "test"
+    },
+    {
+      "label": "install playwright browsers",
+      "type": "cargo",
+      "command": "run",
+      "args": ["--example", "install-browsers", "--", "chromium"],
+      "problemMatcher": []
+    },
+    {
+      "label": "clippy",
+      "type": "cargo",
+      "command": "clippy",
+      "args": ["--all-targets", "--all-features", "--", "-D", "warnings"],
+      "problemMatcher": ["$rustc"]
+    }
+  ]
+}
