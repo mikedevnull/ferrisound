@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- frontend assets ---------------------------------------------------------
-FROM node:24-slim AS assets
+FROM node:26-slim AS assets
 WORKDIR /src
 
 COPY package.json package-lock.json ./
