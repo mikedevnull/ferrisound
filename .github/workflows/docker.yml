@@ -3,24 +3,27 @@ name: Docker
 # Builds each architecture on a native runner (no slow QEMU emulation for
 # Rust), then merges them into a single multi-arch manifest.
 #
-# - pull_request: build only, nothing is pushed
-# - push to main: pushes :main and :sha-<short>
-# - workflow_call from release-please: pushes :X.Y.Z, :X.Y, :X and :latest
-#   (tags created with GITHUB_TOKEN don't trigger workflows, hence the call)
+# Not triggered by pushes directly; it is called by other workflows so that
+# images are only built after the checks they depend on have passed.
+# github.event_name is the caller's event, so:
+#
+# - called from CI on pull_request: build only, nothing is pushed
+# - called from CI on push to main (after all CI jobs pass):
+#   pushes :main and :sha-<short>
+# - called from release-please with a version: pushes :X.Y.Z, :X.Y, :X and
+#   :latest (tags created with GITHUB_TOKEN don't trigger workflows, hence
+#   the call)
+# - workflow_dispatch: manual build and push of the selected branch
 
 on:
-  pull_request:
-    paths-ignore: ["**.md"]
-  push:
-    branches: [main]
-    paths-ignore: ["**.md"]
   workflow_dispatch:
   workflow_call:
     inputs:
       version:
-        description: Release version without the leading v (e.g. 1.2.3)
+        description: Release version without the leading v (e.g. 1.2.3); empty for branch builds
         type: string
-        required: true
+        required: false
+        default: ""
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
