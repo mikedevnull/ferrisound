@@ -6,15 +6,23 @@ use serde::Deserialize;
 use super::WebError;
 use crate::server::AppState;
 
+#[derive(PartialEq)]
+enum Page {
+    Reader,
+    Tag,
+}
+
 #[derive(Template, WebTemplate)]
 #[template(path = "index.html")]
 pub struct IndexPage {
     version: &'static str,
+    current_page: Page,
 }
 
 pub async fn index() -> IndexPage {
     IndexPage {
         version: env!("CARGO_PKG_VERSION"),
+        current_page: Page::Reader,
     }
 }
 
