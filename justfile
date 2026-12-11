@@ -73,10 +73,11 @@ e2e *args:
 test-watch:
     watchexec --clear --watch src --watch templates --watch tests --watch migrations --watch crates -- cargo test --workspace
 
-# Everything CI checks: format, lint, tests, e2e
+# Everything CI checks: format, lint, sqlx cache, tests, e2e
 ci: assets
     cargo fmt --all --check
     just lint
+    just db-prepare-check
     just test
     just e2e
 
