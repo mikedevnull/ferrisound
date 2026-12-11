@@ -1,6 +1,7 @@
 use std::net::TcpListener;
 
-use actix_web::{App, HttpServer, dev::Server, web::Data};
+use actix_web::{App, HttpServer, dev::Server, middleware::Condition, web::Data};
+use actix_web_livereload::LiveReload;
 use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
@@ -19,6 +20,19 @@ pub struct Application {
     server: Server,
 }
 
+/// Live reload is a dev convenience: it needs a debug build *and* `dev.hot_reload`.
+fn hot_reload_enabled(settings: &Settings) -> bool {
+    if !settings.dev.hot_reload {
+        return false;
+    }
+    if !cfg!(debug_assertions) {
+        tracing::warn!("dev.hot_reload is ignored in release builds");
+        return false;
+    }
+    tracing::info!("hot reload enabled");
+    true
+}
+
 impl Application {
     pub async fn build(settings: Settings) -> anyhow::Result<Self> {
         let pool = db::connect(&settings.database).await?;
@@ -30,9 +44,14 @@ impl Application {
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
         let address = listener.local_addr()?;
 
+        let hot_reload = hot_reload_enabled(&settings);
+        // One instance for all workers, so they share a boot id.
+        let livereload = LiveReload::new();
+
         let data = Data::new(state);
         let server = HttpServer::new(move || {
             App::new()
+                .wrap(Condition::new(hot_reload, livereload.clone()))
                 .wrap(TracingLogger::default())
                 .app_data(data.clone())
                 .configure(web::routes)

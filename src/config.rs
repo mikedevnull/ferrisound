@@ -16,6 +16,7 @@ pub struct Settings {
     pub database: DatabaseSettings,
     pub log: LogSettings,
     pub lyrion: LyrionSettings,
+    pub dev: DevSettings,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -52,6 +53,13 @@ pub struct LyrionSettings {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct DevSettings {
+    /// Reload open pages when the server restarts (e.g. after a recompile).
+    /// Only honoured in debug builds.
+    pub hot_reload: bool,
+}
+
 impl Settings {
     /// Load from defaults, config file and environment.
     pub fn load() -> Result<Self, ConfigError> {
@@ -79,7 +87,8 @@ impl Settings {
             .set_default("database.max_connections", 5)?
             .set_default("log.level", "info")?
             .set_default("log.format", "pretty")?
-            .set_default("lyrion.url", "http://localhost:9000")
+            .set_default("lyrion.url", "http://localhost:9000")?
+            .set_default("dev.hot_reload", false)
     }
 }
 
