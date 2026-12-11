@@ -18,6 +18,7 @@ setup:
     just assets
     cargo run --example install-browsers -- chromium
     @[ -f .env ] || cp .env.example .env
+    just db-migrate
 
 # ---- frontend ----------------------------------------------------------------
 
@@ -102,6 +103,14 @@ db-new name:
 db-reset:
     sqlx database drop -y --database-url '{{ db_url }}'
     just db-migrate
+
+# Refresh the .sqlx/ query cache (used to build without a database, e.g. CI/Docker). Run after changing queries or migrations.
+db-prepare: db-migrate
+    DATABASE_URL='{{ db_url }}' cargo sqlx prepare --workspace -- --all-targets --all-features
+
+# Fail if the .sqlx/ query cache is out of date
+db-prepare-check: db-migrate
+    DATABASE_URL='{{ db_url }}' cargo sqlx prepare --workspace --check -- --all-targets --all-features
 
 # Open a sqlite shell on the local database
 db-shell:

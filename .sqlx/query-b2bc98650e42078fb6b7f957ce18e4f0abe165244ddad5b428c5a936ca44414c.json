@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO tag (id, uid, title, playback_ref) VALUES (?, '04:E1', 'Abbey Road', 'album_id:42')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b2bc98650e42078fb6b7f957ce18e4f0abe165244ddad5b428c5a936ca44414c"
+}

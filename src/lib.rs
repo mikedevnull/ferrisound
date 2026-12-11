@@ -11,7 +11,7 @@ pub mod lyrion;
 pub mod reader;
 mod routes;
 pub mod server;
-mod tags;
+pub mod tags;
 pub mod telemetry;
 
 pub use config::Settings;

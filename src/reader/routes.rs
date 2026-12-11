@@ -1,7 +1,4 @@
-use actix_web::{
-    Scope,
-    web::{self, Path, ServiceConfig},
-};
+use actix_web::web::{self, Path, ServiceConfig};
 
 use super::templates::{ReaderIndexPage, ReaderPartial, demo_readers};
 use crate::{error::WebError, routes::Page};
