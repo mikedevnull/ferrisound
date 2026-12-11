@@ -5,7 +5,7 @@ use actix_web_livereload::LiveReload;
 use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
-use crate::{config::Settings, db, lyrion::LyrionClient, web};
+use crate::{config::Settings, db, lyrion::LyrionClient, routes};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -54,7 +54,7 @@ impl Application {
                 .wrap(Condition::new(hot_reload, livereload.clone()))
                 .wrap(TracingLogger::default())
                 .app_data(data.clone())
-                .configure(web::routes)
+                .configure(routes::init_routes)
         })
         .listen(listener)?
         .run();

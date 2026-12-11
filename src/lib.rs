@@ -3,12 +3,16 @@
 //! The binary (`src/main.rs`) is a thin wrapper; everything lives in this
 //! library so integration tests can spin up a real server.
 
+mod assets;
 pub mod config;
 pub mod db;
+mod error;
 pub mod lyrion;
+pub mod reader;
+mod routes;
 pub mod server;
+mod tags;
 pub mod telemetry;
-pub mod web;
 
 pub use config::Settings;
 pub use server::Application;

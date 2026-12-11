@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="gap-4 flex flex-col ">
+  {% for reader in readers %}
+  {% include "reader/_reader.html" %}
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block footer %}ferrisound v{{ version }}{% endblock %}

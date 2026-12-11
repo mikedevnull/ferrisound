@@ -21,8 +21,43 @@ async fn index_renders() {
         .text()
         .await
         .unwrap();
-    assert!(body.contains("RFID jukebox"));
     assert!(body.contains("/static/htmx.min.js"));
+    assert!(body.contains(r#"id="reader-7F3A""#));
+}
+
+#[tokio::test]
+async fn reader_and_tags_pages_render() {
+    let app = common::spawn_app().await;
+    let body = reqwest::get(format!("{}/readers/", app.base_url))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains(r#"id="reader-7F3A""#));
+
+    let res = reqwest::get(format!("{}/tags/", app.base_url))
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    assert!(res.text().await.unwrap().contains("Tags"));
+}
+
+#[tokio::test]
+async fn reader_partial_renders() {
+    let app = common::spawn_app().await;
+    let res = reqwest::get(format!("{}/readers/5A6B", app.base_url))
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains("New card detected"));
+    assert!(!body.contains("<html"));
+
+    let res = reqwest::get(format!("{}/readers/nope", app.base_url))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -59,16 +94,4 @@ async fn static_assets_revalidate_via_etag() {
         .await
         .unwrap();
     assert_eq!(res.status(), reqwest::StatusCode::NOT_MODIFIED);
-}
-
-#[tokio::test]
-async fn hello_partial_greets() {
-    let app = common::spawn_app().await;
-    let body = reqwest::get(format!("{}/hello?name=Ferris", app.base_url))
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    assert!(body.contains("Hello, Ferris!"));
 }
