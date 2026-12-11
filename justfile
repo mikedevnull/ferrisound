@@ -47,7 +47,7 @@ dev:
     for f in ferrisound.toml .env; do [ -f "$f" ] && extra="$extra --watch $f"; done
     watchexec --restart --clear --stop-timeout 5s --no-vcs-ignore \
         --watch src --watch templates --watch static --watch migrations \
-        --watch Cargo.toml $extra \
+        --watch crates --watch Cargo.toml $extra \
         -- cargo run
 
 # ---- quality -----------------------------------------------------------------
@@ -58,11 +58,11 @@ fmt:
 
 # Lint with clippy (same flags as CI)
 lint:
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Unit and HTTP integration tests
 test *args:
-    cargo test {{ args }}
+    cargo test --workspace {{ args }}
 
 # Browser end-to-end tests (Playwright)
 e2e *args:
@@ -70,7 +70,7 @@ e2e *args:
 
 # Rerun tests on every change
 test-watch:
-    watchexec --clear --watch src --watch templates --watch tests --watch migrations -- cargo test
+    watchexec --clear --watch src --watch templates --watch tests --watch migrations --watch crates -- cargo test --workspace
 
 # Everything CI checks: format, lint, tests, e2e
 ci: assets

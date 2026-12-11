@@ -1,0 +1,17 @@
+[package]
+name = "actix-web-livereload"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "actix-web middleware that reloads open browser pages when the server restarts"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/mikedevnull/ferrisound"
+keywords = ["actix-web", "livereload", "middleware", "development", "reload"]
+categories = ["web-programming::http-server", "development-tools"]
+readme = "README.md"
+
+[dependencies]
+actix-web = { version = "4.9", default-features = false }
+
+[dev-dependencies]
+actix-web = "4.9"

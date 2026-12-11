@@ -8,6 +8,9 @@ license = "AGPL-3.0-or-later"
 repository = "https://github.com/mikedevnull/ferrisound"
 publish = false
 
+[workspace]
+members = [".", "crates/actix-web-livereload"]
+
 [lib]
 name = "ferrisound"
 path = "src/lib.rs"
@@ -28,6 +31,7 @@ required-features = ["e2e"]
 
 [dependencies]
 actix-web = "4.11"
+actix-web-livereload = { path = "crates/actix-web-livereload" }
 anyhow = "1"
 askama = "0.16"
 askama_web = { version = "0.16", features = ["actix-web-4"] }
