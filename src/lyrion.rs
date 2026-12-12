@@ -1,10 +1,41 @@
-//! Lyrion Music Server backend (placeholder).
+//! Lyrion Music Server backend.
 //!
-//! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. The real client
-//! will translate tag actions into `playlistcontrol` / `playlist play`
-//! commands for a given player.
+//! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. Players and
+//! artists can be queried; playback is still a placeholder and will translate
+//! tag actions into `playlistcontrol` / `playlist play` commands for a given
+//! player.
+
+use std::{fmt, future::Future, time::Duration};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_aux::prelude::deserialize_bool_from_anything;
+use url::Url;
 
 use crate::config::LyrionSettings;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LyrionClientError {
+    /// `lyrion.url` is not a valid URL.
+    #[error("invalid Lyrion URL")]
+    InvalidUrl(#[from] url::ParseError),
+    /// `lyrion.url` uses a scheme other than `http`.
+    #[error("unsupported scheme {0:?} in Lyrion URL, expected \"http\"")]
+    UnsupportedScheme(String),
+    /// Client setup failure, connection failure, timeout, error status or
+    /// undecodable body.
+    #[error("request to Lyrion failed")]
+    Http(#[from] reqwest::Error),
+    /// Lyrion answered with a JSON-RPC error.
+    #[error("Lyrion rejected the request: {0}")]
+    Rpc(String),
+    /// Lyrion answered with neither a result nor an error.
+    #[error("Lyrion response contains no result")]
+    MissingResult,
+}
 
 /// What a scanned tag should play, in the backend's own addressing scheme,
 /// e.g. `album_id:42` or `playlist_id:7` for Lyrion's `playlistcontrol`.
@@ -14,38 +45,459 @@ use crate::config::LyrionSettings;
 pub struct PlaybackRef(String);
 
 impl PlaybackRef {
+    #[must_use]
     pub fn new(reference: impl Into<String>) -> Self {
         Self(reference.into())
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
+impl fmt::Display for PlaybackRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for PlaybackRef {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A Lyrion player's id, usually its MAC address, e.g. `00:11:22:33:44:55`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, sqlx::Type)]
+#[serde(transparent)]
+#[sqlx(transparent)]
+pub struct PlayerId(String);
+
+impl PlayerId {
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PlayerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for PlayerId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Which slice of a long listing to fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Paging {
+    pub offset: u32,
+    pub limit: u32,
+}
+
+impl Paging {
+    pub const DEFAULT_LIMIT: u32 = 50;
+
+    #[must_use]
+    pub const fn new(offset: u32, limit: u32) -> Self {
+        Self { offset, limit }
+    }
+}
+
+impl Default for Paging {
+    fn default() -> Self {
+        Self::new(0, Self::DEFAULT_LIMIT)
+    }
+}
+
+/// One slice of a listing, plus the size of the whole listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paged<T> {
+    pub items: Vec<T>,
+    pub total: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct LyrionRequest<'a> {
+    /// Echoed back by Lyrion; responses are never matched against it, so it is constant.
+    id: u32,
+    method: &'static str,
+    /// Player id (empty for server-wide queries) and the command with its arguments.
+    params: (&'a str, &'a [&'a str]),
+}
+
+#[derive(Debug, Deserialize)]
+struct LyrionResponse<T> {
+    result: Option<T>,
+    error: Option<serde_json::Value>,
+}
+
+// Lyrion omits the `*_loop` arrays when there are no entries, hence the defaults.
+
+#[derive(Debug, Deserialize)]
+struct PlayerList {
+    #[serde(default)]
+    players_loop: Vec<Player>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArtistList {
+    #[serde(default)]
+    count: u32,
+    #[serde(default)]
+    artists_loop: Vec<Artist>,
+}
+
+/// A player as listed by Lyrion.
+///
+/// Only the identifying fields are required: the others vary between player
+/// types, and one odd player must not break the whole list.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Player {
+    #[serde(rename = "playerid")]
+    pub id: PlayerId,
+    pub name: String,
+    #[serde(rename = "modelname", default)]
+    pub model_name: String,
+    #[serde(default, deserialize_with = "deserialize_bool_from_anything")]
+    pub connected: bool,
+    #[serde(default, deserialize_with = "deserialize_bool_from_anything")]
+    pub power: bool,
+    #[serde(
+        rename = "isplaying",
+        default,
+        deserialize_with = "deserialize_bool_from_anything"
+    )]
+    pub is_playing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Artist {
+    pub id: u32,
+    pub textkey: String,
+    #[serde(rename = "artist")]
+    pub name: String,
+}
+
+/// The Lyrion operations the app uses. Implemented by [`LyrionClient`]; tests
+/// can use `MockLyrionApi` instead.
+#[cfg_attr(test, mockall::automock)]
+pub trait LyrionApi {
+    /// Players known to the server (at most 100).
+    fn players(&self) -> impl Future<Output = Result<Vec<Player>, LyrionClientError>> + Send;
+
+    /// Album artists, one page at a time.
+    fn artists(
+        &self,
+        paging: Paging,
+    ) -> impl Future<Output = Result<Paged<Artist>, LyrionClientError>> + Send;
+
+    /// Start playback of `playback` on `player`.
+    fn play(
+        &self,
+        player: &PlayerId,
+        playback: &PlaybackRef,
+    ) -> impl Future<Output = Result<(), LyrionClientError>> + Send;
+}
+
+/// Cheap to clone; clones share the connection pool.
 #[derive(Debug, Clone)]
 pub struct LyrionClient {
-    base_url: String,
+    /// `{lyrion.url}/jsonrpc.js`, resolved once.
+    endpoint: Url,
+    http: reqwest::Client,
 }
 
 impl LyrionClient {
-    pub fn new(settings: &LyrionSettings) -> Self {
-        Self {
-            base_url: settings.url.trim_end_matches('/').to_owned(),
+    /// Validate `settings.url` and set up the HTTP client. No request is sent.
+    pub fn new(settings: &LyrionSettings) -> Result<Self, LyrionClientError> {
+        let mut base = Url::parse(&settings.url)?;
+        // Only plain HTTP is compiled in (no TLS backend), and a bare
+        // `host:port` parses with the host as scheme: reject both up front.
+        if base.scheme() != "http" {
+            return Err(LyrionClientError::UnsupportedScheme(
+                base.scheme().to_owned(),
+            ));
+        }
+        // `join` replaces the last path segment unless the path ends in `/`,
+        // which would drop a path prefix like `/lms`.
+        if !base.path().ends_with('/') {
+            base.set_path(&format!("{}/", base.path()));
+        }
+        let http = reqwest::Client::builder()
+            .timeout(REQUEST_TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()?;
+        Ok(Self {
+            endpoint: base.join("jsonrpc.js")?,
+            http,
+        })
+    }
+
+    /// Send a command and return the `result` of the response.
+    async fn request<T: DeserializeOwned>(
+        &self,
+        player_id: &str,
+        command: &[&str],
+    ) -> Result<T, LyrionClientError> {
+        let request = LyrionRequest {
+            id: 1,
+            method: "slim.request",
+            params: (player_id, command),
+        };
+        tracing::debug!(?request, "sending Lyrion request");
+        let response: LyrionResponse<T> = self
+            .http
+            .post(self.endpoint.clone())
+            .json(&request)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        match (response.result, response.error) {
+            (Some(result), _) => Ok(result),
+            (None, Some(serde_json::Value::String(message))) => {
+                Err(LyrionClientError::Rpc(message))
+            }
+            (None, Some(error)) => Err(LyrionClientError::Rpc(error.to_string())),
+            (None, None) => Err(LyrionClientError::MissingResult),
+        }
+    }
+}
+
+impl LyrionApi for LyrionClient {
+    #[tracing::instrument(level = "debug", skip(self), err)]
+    async fn players(&self) -> Result<Vec<Player>, LyrionClientError> {
+        let list: PlayerList = self.request("", &["players", "0", "100"]).await?;
+        Ok(list.players_loop)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self), err)]
+    async fn artists(&self, paging: Paging) -> Result<Paged<Artist>, LyrionClientError> {
+        let offset = paging.offset.to_string();
+        let limit = paging.limit.to_string();
+        let list: ArtistList = self
+            .request(
+                "",
+                &[
+                    "artists",
+                    &offset,
+                    &limit,
+                    "role_id:ALBUMARTIST",
+                    "tags:4sE",
+                ],
+            )
+            .await?;
+        Ok(Paged {
+            items: list.artists_loop,
+            total: list.count,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, player, playback), fields(%player, %playback), err)]
+    async fn play(
+        &self,
+        player: &PlayerId,
+        playback: &PlaybackRef,
+    ) -> Result<(), LyrionClientError> {
+        tracing::warn!("LyrionClient::play is not implemented yet");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use actix_web::{App, HttpResponse, HttpServer, http::StatusCode, web};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// A client for a fake Lyrion that answers every request with `status` and
+    /// `body`, plus a log of the requests it received.
+    async fn client_for(status: StatusCode, body: Value) -> (LyrionClient, RequestLog) {
+        let log = RequestLog::default();
+        let server_log = log.clone();
+        let server = HttpServer::new(move || {
+            let (log, body) = (server_log.clone(), body.clone());
+            App::new().route(
+                "/jsonrpc.js",
+                web::post().to(move |request: web::Json<Value>| {
+                    log.lock().unwrap().push(request.into_inner());
+                    let response = HttpResponse::build(status).json(&body);
+                    async move { response }
+                }),
+            )
+        })
+        .workers(1)
+        .disable_signals()
+        .bind(("127.0.0.1", 0))
+        .expect("bind fake Lyrion");
+        let url = format!("http://{}/", server.addrs()[0]);
+        tokio::spawn(server.run());
+        (client(&url).expect("valid URL"), log)
+    }
+
+    type RequestLog = Arc<Mutex<Vec<Value>>>;
+
+    fn client(url: &str) -> Result<LyrionClient, LyrionClientError> {
+        LyrionClient::new(&LyrionSettings {
+            url: url.to_owned(),
+        })
+    }
+
+    #[tokio::test]
+    async fn lists_players() {
+        // Lyrion mixes numbers and strings for flags and indices.
+        let (client, log) = client_for(
+            StatusCode::OK,
+            json!({"id": 1, "result": {"count": 1, "players_loop": [{
+                "modelname": "Squeezelite", "isplayer": 1, "ip": "10.0.0.2:1234",
+                "uuid": null, "isplaying": 0, "displaytype": "none", "name": "Kitchen",
+                "playerid": "aa:bb:cc:dd:ee:ff", "canpoweroff": 1, "power": "1",
+                "connected": 1, "model": "squeezelite", "playerindex": "0"
+            }]}}),
+        )
+        .await;
+
+        let players = client.players().await.unwrap();
+
+        assert_eq!(players.len(), 1);
+        assert_eq!(players[0].name, "Kitchen");
+        assert_eq!(players[0].id, PlayerId::new("aa:bb:cc:dd:ee:ff"));
+        assert_eq!(players[0].model_name, "Squeezelite");
+        assert!(players[0].power);
+        assert!(players[0].connected);
+        assert!(!players[0].is_playing);
+        assert_eq!(
+            log.lock().unwrap()[0],
+            json!({"id": 1, "method": "slim.request", "params": ["", ["players", "0", "100"]]})
+        );
+    }
+
+    #[tokio::test]
+    async fn browses_artists_with_paging() {
+        let (client, log) = client_for(
+            StatusCode::OK,
+            json!({"id": 1, "result": {"count": 1, "artists_loop": [
+                {"id": 7, "textkey": "K", "artist": "Kraftwerk"}
+            ]}}),
+        )
+        .await;
+
+        let artists = client.artists(Paging::new(20, 10)).await.unwrap();
+        client.clone().artists(Paging::default()).await.unwrap();
+
+        assert_eq!(artists.total, 1);
+        assert_eq!(artists.items[0].id, 7);
+        assert_eq!(artists.items[0].name, "Kraftwerk");
+        let log = log.lock().unwrap();
+        assert_eq!(
+            log[0]["params"][1],
+            json!(["artists", "20", "10", "role_id:ALBUMARTIST", "tags:4sE"])
+        );
+        assert_eq!(log[1]["params"][1][1], "0");
+        assert_eq!(log[1]["params"][1][2], "50");
+    }
+
+    #[tokio::test]
+    async fn player_with_only_id_and_name_is_listed() {
+        let (client, _) = client_for(
+            StatusCode::OK,
+            json!({"id": 1, "result": {"count": 1, "players_loop": [
+                {"playerid": "aa:bb:cc:dd:ee:ff", "name": "Odd one"}
+            ]}}),
+        )
+        .await;
+
+        let players = client.players().await.unwrap();
+
+        assert_eq!(players[0].name, "Odd one");
+        assert_eq!(players[0].model_name, "");
+        assert!(!players[0].connected);
+    }
+
+    #[tokio::test]
+    async fn missing_loop_is_an_empty_list() {
+        let (client, _) =
+            client_for(StatusCode::OK, json!({"id": 1, "result": {"count": 0}})).await;
+
+        assert!(client.players().await.unwrap().is_empty());
+        assert_eq!(
+            client.artists(Paging::default()).await.unwrap(),
+            Paged {
+                items: vec![],
+                total: 0
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_result_is_an_error() {
+        let (client, _) = client_for(StatusCode::OK, json!({"id": 1})).await;
+
+        let err = client.players().await.unwrap_err();
+        assert!(matches!(err, LyrionClientError::MissingResult));
+    }
+
+    #[tokio::test]
+    async fn rpc_error_is_reported() {
+        let (client, _) =
+            client_for(StatusCode::OK, json!({"id": 1, "error": "Invalid request"})).await;
+
+        let err = client.players().await.unwrap_err();
+        assert!(matches!(&err, LyrionClientError::Rpc(message) if message == "Invalid request"));
+    }
+
+    #[test]
+    fn endpoint_keeps_path_prefix() {
+        for url in ["http://lms:9000", "http://lms:9000/"] {
+            assert_eq!(
+                client(url).unwrap().endpoint.as_str(),
+                "http://lms:9000/jsonrpc.js"
+            );
+        }
+        for url in ["http://host/lms", "http://host/lms/"] {
+            assert_eq!(
+                client(url).unwrap().endpoint.as_str(),
+                "http://host/lms/jsonrpc.js"
+            );
         }
     }
 
-    pub fn base_url(&self) -> &str {
-        &self.base_url
+    #[test]
+    fn rejects_invalid_urls() {
+        assert!(matches!(
+            client("not a url"),
+            Err(LyrionClientError::InvalidUrl(_))
+        ));
+        assert!(matches!(
+            client("lms.local:9000"),
+            Err(LyrionClientError::UnsupportedScheme(scheme)) if scheme == "lms.local"
+        ));
+        assert!(matches!(
+            client("https://lms.local"),
+            Err(LyrionClientError::UnsupportedScheme(scheme)) if scheme == "https"
+        ));
     }
 
-    /// Start playback of `playback` on `player_id`.
-    pub async fn play(&self, player_id: &str, playback: &PlaybackRef) -> anyhow::Result<()> {
-        tracing::warn!(
-            player_id,
-            ?playback,
-            "LyrionClient::play is not implemented yet"
-        );
-        Ok(())
+    #[tokio::test]
+    async fn error_status_is_an_http_error() {
+        let (client, _) = client_for(StatusCode::INTERNAL_SERVER_ERROR, json!({})).await;
+
+        let err = client.players().await.unwrap_err();
+        assert!(matches!(err, LyrionClientError::Http(_)));
     }
 }

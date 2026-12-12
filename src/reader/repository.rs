@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 use uuid::{Uuid, fmt::Hyphenated};
 
 use super::token::TokenHash;
+use crate::lyrion::PlayerId;
 
 /// Primary key of a reader. Internal: the reader device itself only knows its token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
@@ -36,7 +37,7 @@ pub struct Reader {
     pub id: ReaderId,
     pub label: String,
     /// Lyrion player to play on.
-    pub player_id: String,
+    pub player_id: PlayerId,
 }
 
 #[cfg_attr(test, mockall::automock)]
@@ -51,7 +52,7 @@ pub trait ReaderRepository {
         &self,
         id: ReaderId,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
         token_hash: &TokenHash,
     ) -> impl Future<Output = sqlx::Result<Reader>> + Send;
     fn set_token_hash(
@@ -63,7 +64,7 @@ pub trait ReaderRepository {
         &self,
         id: ReaderId,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
     ) -> impl Future<Output = sqlx::Result<bool>> + Send;
     fn delete(&self, id: ReaderId) -> impl Future<Output = sqlx::Result<bool>> + Send;
 }
@@ -83,7 +84,7 @@ impl ReaderRepository for SqliteReaderRepository {
     async fn list(&self) -> sqlx::Result<Vec<Reader>> {
         sqlx::query_as!(
             Reader,
-            r#"SELECT id AS "id: ReaderId", label, player_id FROM reader ORDER BY label, id"#
+            r#"SELECT id AS "id: ReaderId", label, player_id AS "player_id: PlayerId" FROM reader ORDER BY label, id"#
         )
         .fetch_all(&self.pool)
         .await
@@ -92,7 +93,7 @@ impl ReaderRepository for SqliteReaderRepository {
     async fn get(&self, id: ReaderId) -> sqlx::Result<Option<Reader>> {
         sqlx::query_as!(
             Reader,
-            r#"SELECT id AS "id: ReaderId", label, player_id FROM reader WHERE id = ?"#,
+            r#"SELECT id AS "id: ReaderId", label, player_id AS "player_id: PlayerId" FROM reader WHERE id = ?"#,
             id
         )
         .fetch_optional(&self.pool)
@@ -102,7 +103,7 @@ impl ReaderRepository for SqliteReaderRepository {
     async fn find_by_token_hash(&self, hash: &TokenHash) -> sqlx::Result<Option<Reader>> {
         sqlx::query_as!(
             Reader,
-            r#"SELECT id AS "id: ReaderId", label, player_id FROM reader WHERE token_hash = ?"#,
+            r#"SELECT id AS "id: ReaderId", label, player_id AS "player_id: PlayerId" FROM reader WHERE token_hash = ?"#,
             hash
         )
         .fetch_optional(&self.pool)
@@ -113,13 +114,13 @@ impl ReaderRepository for SqliteReaderRepository {
         &self,
         id: ReaderId,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
         token_hash: &TokenHash,
     ) -> sqlx::Result<Reader> {
         sqlx::query_as!(
             Reader,
             r#"INSERT INTO reader (id, label, player_id, token_hash) VALUES (?, ?, ?, ?)
-               RETURNING id AS "id: ReaderId", label, player_id"#,
+               RETURNING id AS "id: ReaderId", label, player_id AS "player_id: PlayerId""#,
             id,
             label,
             player_id,
@@ -140,7 +141,7 @@ impl ReaderRepository for SqliteReaderRepository {
         &self,
         id: ReaderId,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
     ) -> sqlx::Result<bool> {
         let result = sqlx::query!(
             "UPDATE reader SET label = ?, player_id = ? WHERE id = ?",
@@ -182,10 +183,12 @@ mod tests {
         SqliteReaderRepository::new(pool)
     }
 
-    const PLAYER: &str = "00:11:22:33:44:55";
+    fn player() -> PlayerId {
+        PlayerId::new("00:11:22:33:44:55")
+    }
 
     async fn insert(repo: &SqliteReaderRepository, label: &str) -> Reader {
-        repo.insert(ReaderId::new(), label, PLAYER, &TokenHash::of(label))
+        repo.insert(ReaderId::new(), label, &player(), &TokenHash::of(label))
             .await
             .unwrap()
     }
@@ -195,7 +198,7 @@ mod tests {
         let repo = repo().await;
         let id = ReaderId::new();
         let reader = repo
-            .insert(id, "Kitchen", PLAYER, &TokenHash::of("t1"))
+            .insert(id, "Kitchen", &player(), &TokenHash::of("t1"))
             .await
             .unwrap();
         assert_eq!(
@@ -203,7 +206,7 @@ mod tests {
             Reader {
                 id,
                 label: "Kitchen".into(),
-                player_id: PLAYER.into(),
+                player_id: player(),
             }
         );
         assert_eq!(repo.get(id).await.unwrap(), Some(reader.clone()));
@@ -221,11 +224,11 @@ mod tests {
     async fn token_hash_is_unique() {
         let repo = repo().await;
         let hash = TokenHash::of("same");
-        repo.insert(ReaderId::new(), "A", PLAYER, &hash)
+        repo.insert(ReaderId::new(), "A", &player(), &hash)
             .await
             .unwrap();
         assert!(
-            repo.insert(ReaderId::new(), "B", PLAYER, &hash)
+            repo.insert(ReaderId::new(), "B", &player(), &hash)
                 .await
                 .is_err()
         );
@@ -260,7 +263,7 @@ mod tests {
         let id = ReaderId::new();
         assert_eq!(repo.get(id).await.unwrap(), None);
         assert!(!repo.set_token_hash(id, &TokenHash::of("x")).await.unwrap());
-        assert!(!repo.update_settings(id, "x", PLAYER).await.unwrap());
+        assert!(!repo.update_settings(id, "x", &player()).await.unwrap());
         assert!(!repo.delete(id).await.unwrap());
     }
 
@@ -269,13 +272,17 @@ mod tests {
         let repo = repo().await;
         let reader = insert(&repo, "Kitchen").await;
         assert!(
-            repo.update_settings(reader.id, "Living room", "aa:bb:cc:dd:ee:ff")
-                .await
-                .unwrap()
+            repo.update_settings(
+                reader.id,
+                "Living room",
+                &PlayerId::new("aa:bb:cc:dd:ee:ff")
+            )
+            .await
+            .unwrap()
         );
         let reader = repo.get(reader.id).await.unwrap().unwrap();
         assert_eq!(reader.label, "Living room");
-        assert_eq!(reader.player_id, "aa:bb:cc:dd:ee:ff");
+        assert_eq!(reader.player_id.as_str(), "aa:bb:cc:dd:ee:ff");
     }
 
     #[tokio::test]

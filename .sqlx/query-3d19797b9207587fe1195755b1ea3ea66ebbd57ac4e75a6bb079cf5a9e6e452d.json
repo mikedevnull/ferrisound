@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: ReaderId\", label, player_id FROM reader WHERE id = ?",
+  "query": "SELECT id AS \"id: ReaderId\", label, player_id AS \"player_id: PlayerId\" FROM reader WHERE token_hash = ?",
   "describe": {
     "columns": [
       {
@@ -26,7 +26,7 @@
         }
       },
       {
-        "name": "player_id",
+        "name": "player_id: PlayerId",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "925a87f82e591e54de259e337ba8ed98e00ecd83f63e8fcb296d8b5d24bef843"
+  "hash": "3d19797b9207587fe1195755b1ea3ea66ebbd57ac4e75a6bb079cf5a9e6e452d"
 }

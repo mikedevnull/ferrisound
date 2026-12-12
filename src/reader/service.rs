@@ -4,6 +4,7 @@ use super::{
     repository::{Reader, ReaderId, ReaderRepository},
     token::{ReaderToken, TokenHash},
 };
+use crate::lyrion::PlayerId;
 
 #[derive(Debug, Clone)]
 pub struct ReaderService<R> {
@@ -27,7 +28,7 @@ impl<R: ReaderRepository> ReaderService<R> {
     pub async fn create(
         &self,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
     ) -> sqlx::Result<(Reader, ReaderToken)> {
         let token = ReaderToken::generate();
         let reader = self
@@ -55,7 +56,7 @@ impl<R: ReaderRepository> ReaderService<R> {
         &self,
         id: ReaderId,
         label: &str,
-        player_id: &str,
+        player_id: &PlayerId,
     ) -> sqlx::Result<bool> {
         self.repo.update_settings(id, label, player_id).await
     }
@@ -80,7 +81,7 @@ mod tests {
         Reader {
             id,
             label: label.into(),
-            player_id: "00:11:22:33:44:55".into(),
+            player_id: PlayerId::new("00:11:22:33:44:55"),
         }
     }
 
@@ -89,7 +90,7 @@ mod tests {
         let stored = Arc::new(Mutex::new(None));
         let mut repo = MockReaderRepository::new();
         repo.expect_insert()
-            .withf(|_, label, player_id, _| label == "Kitchen" && player_id == "aa:bb")
+            .withf(|_, label, player_id, _| label == "Kitchen" && player_id.as_str() == "aa:bb")
             .times(1)
             .returning({
                 let stored = stored.clone();
@@ -100,7 +101,7 @@ mod tests {
             });
 
         let (created, token) = ReaderService::new(repo)
-            .create("Kitchen", "aa:bb")
+            .create("Kitchen", &PlayerId::new("aa:bb"))
             .await
             .unwrap();
 

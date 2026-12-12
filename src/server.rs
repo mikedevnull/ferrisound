@@ -38,7 +38,7 @@ impl Application {
         let pool = db::connect(&settings.database).await?;
         let state = AppState {
             db: pool,
-            lyrion: LyrionClient::new(&settings.lyrion),
+            lyrion: LyrionClient::new(&settings.lyrion)?,
         };
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;

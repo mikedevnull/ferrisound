@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO reader (id, label, player_id, token_hash) VALUES (?, ?, ?, ?)\n               RETURNING id AS \"id: ReaderId\", label, player_id",
+  "query": "SELECT id AS \"id: ReaderId\", label, player_id AS \"player_id: PlayerId\" FROM reader ORDER BY label, id",
   "describe": {
     "columns": [
       {
@@ -26,7 +26,7 @@
         }
       },
       {
-        "name": "player_id",
+        "name": "player_id: PlayerId",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 0
     },
     "nullable": [
       false,
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "74541e8c4d8f6bcc4ec8e69bb3b4702438ebcd01b8dfc7759b79160ec6a37dd1"
+  "hash": "1d647c786b7a123b5dfd2a91d2156d872d41b629ea62ef4ea904d3246da20025"
 }
