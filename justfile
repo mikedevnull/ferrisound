@@ -51,6 +51,10 @@ dev:
         --watch crates --watch Cargo.toml $extra \
         -- cargo run
 
+# Simulated tag reader REPL (token from --token or FERRISOUND_READER_TOKEN)
+reader *args:
+    cargo run --example reader-sim -- {{ args }}
+
 # ---- quality -----------------------------------------------------------------
 
 # Format all code
