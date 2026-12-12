@@ -36,14 +36,35 @@ pub enum ReaderState {
         last_seen: Option<String>,
     },
     /// Connected, no card on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
     Idle,
     /// A known card is on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
     Active {
         title: String,
         subtitle: String,
         image_url: Option<String>,
     },
     /// A card that is not configured yet is on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
     NewCard { uid: String },
 }
 
