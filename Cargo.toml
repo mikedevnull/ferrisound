@@ -1,6 +1,6 @@
 [package]
 name = "ferrisound"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 description = "A web-based RFID jukebox: card readers trigger albums, artist radios and playlists on Lyrion"
