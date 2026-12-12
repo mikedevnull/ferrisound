@@ -26,5 +26,6 @@ pub(crate) fn init_routes(config: &mut ServiceConfig) {
         .service(assets::scope())
         .configure(assets::public)
         .configure(reader::init_routes)
+        .configure(reader::init_api_routes)
         .configure(tags::init_routes);
 }
