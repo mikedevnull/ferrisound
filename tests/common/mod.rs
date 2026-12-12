@@ -12,6 +12,8 @@ pub async fn spawn_app() -> TestApp {
     // max_connections = 1: each in-memory SQLite connection is its own database.
     settings.database.url = "sqlite::memory:".into();
     settings.database.max_connections = 1;
+    // Never talk to a real Lyrion: nothing listens on port 1.
+    settings.lyrion.url = "http://127.0.0.1:1".into();
 
     let app = Application::build(settings).await.expect("build app");
     let base_url = format!("http://127.0.0.1:{}", app.port());

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use askama::Template;
 use askama_web::WebTemplate;
 
-use crate::routes::Page;
+use crate::{lyrion::Player, routes::Page};
 
 /// A card reader as shown in the UI.
 pub struct ReaderView {
@@ -87,6 +87,18 @@ pub struct ReaderIndexPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
     pub(crate) readers: Vec<ReaderView>,
+}
+
+/// Form for registering a new reader.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/new.html")]
+pub struct NewReaderPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    /// Players to choose from, sorted by name.
+    pub(crate) players: Vec<Player>,
+    /// Lyrion could not be queried; `players` is empty.
+    pub(crate) lyrion_unavailable: bool,
 }
 
 /// htmx partial: a single reader card, swappable via `#reader-{id}`.

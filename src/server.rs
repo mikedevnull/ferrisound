@@ -11,7 +11,6 @@ use crate::{config::Settings, db, lyrion::LyrionClient, routes};
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
-    pub lyrion: LyrionClient,
 }
 
 /// A bound, not-yet-running server. Bind to port 0 to get a random free port (tests).
@@ -36,10 +35,8 @@ fn hot_reload_enabled(settings: &Settings) -> bool {
 impl Application {
     pub async fn build(settings: Settings) -> anyhow::Result<Self> {
         let pool = db::connect(&settings.database).await?;
-        let state = AppState {
-            db: pool,
-            lyrion: LyrionClient::new(&settings.lyrion)?,
-        };
+        let state = AppState { db: pool };
+        let lyrion = Data::new(LyrionClient::new(&settings.lyrion)?);
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
         let address = listener.local_addr()?;
@@ -54,6 +51,7 @@ impl Application {
                 .wrap(Condition::new(hot_reload, livereload.clone()))
                 .wrap(TracingLogger::default())
                 .app_data(data.clone())
+                .app_data(lyrion.clone())
                 .configure(routes::init_routes)
         })
         .listen(listener)?

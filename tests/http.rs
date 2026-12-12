@@ -95,3 +95,18 @@ async fn static_assets_revalidate_via_etag() {
         .unwrap();
     assert_eq!(res.status(), reqwest::StatusCode::NOT_MODIFIED);
 }
+
+#[tokio::test]
+async fn new_reader_form_renders() {
+    // Checks routing and app data; the content is covered by the unit tests.
+    // Lyrion is unreachable here, so the form comes with a notice.
+    let app = common::spawn_app().await;
+    let res = reqwest::get(format!("{}/readers/new", app.base_url))
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains(r#"name="label""#));
+    assert!(body.contains(r#"name="player_id""#));
+    assert!(body.contains("alert-warning"));
+}
