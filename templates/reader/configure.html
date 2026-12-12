@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}Configure {{ reader.label }} · ferrisound{% endblock %}
+
+{% block content %}
+<div class="py-4">
+  <h1 class="text-xl font-semibold break-words">Configure {{ reader.label }}</h1>
+</div>
+
+<div class="card card-border mx-auto max-w-lg">
+  <form method="post" action="/readers/{{ reader.id }}" class="card-body gap-4">
+    {% if let Some(error) = error %}
+    <div role="alert" class="alert alert-error">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+      </svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    {% if lyrion_unavailable %}
+    <div role="alert" class="alert alert-warning">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+      </svg>
+      <span>The Lyrion server can't be reached, so the player can't be changed right now. You can still rename the
+        reader.</span>
+    </div>
+    {% endif %}
+
+    <fieldset class="fieldset gap-1">
+      <legend class="fieldset-legend sr-only">Reader details</legend>
+
+      <label class="label text-base-content font-medium" for="label">Name</label>
+      <input type="text" id="label" name="label" value="{{ form.label }}" class="input validator w-full" required
+        maxlength="{{ max_label_chars }}" autocomplete="off" />
+      <p class="validator-hint hidden">Enter a name for the reader.</p>
+
+      <label class="label text-base-content font-medium mt-3" for="player_id">Player</label>
+      {# A disabled field isn't submitted, which keeps the stored player. #}
+      <select id="player_id" name="player_id" class="select w-full" autocomplete="off" {% if lyrion_unavailable
+        %}disabled{% endif %}>
+        {% if !self.selected_player_listed() %}
+        <option value="{{ form.player_id }}" selected>{{ form.player_id }}{% if !lyrion_unavailable %} (not known to Lyrion){% endif %}</option>
+        {% endif %}
+        {% for player in players %}
+        <option value="{{ player.id }}" {%- if player.id.as_str() == form.player_id %} selected{% endif %}>{{ player.name }}{% if !player.connected %} (offline){% endif %}</option>
+        {% endfor %}
+      </select>
+      <p class="label">Scanning a tag on this reader starts playback here.</p>
+    </fieldset>
+
+    <div class="card-actions items-center mt-2">
+      <button type="button" class="btn btn-error btn-outline mr-auto"
+        onclick="document.getElementById('delete-reader').showModal()">Delete reader</button>
+      <a href="/readers/" class="btn btn-ghost">Cancel</a>
+      <button type="submit" class="btn btn-primary">Save</button>
+    </div>
+  </form>
+</div>
+
+<dialog id="delete-reader" class="modal" aria-labelledby="delete-reader-title">
+  <div class="modal-box">
+    <h2 id="delete-reader-title" class="text-lg font-bold break-words">Delete {{ reader.label }}?</h2>
+    <p class="py-4">Its token stops working, so the device can't connect anymore. To use it again, you'll have to add it
+      as a new reader.</p>
+    <div class="modal-action">
+      <form method="dialog"><button class="btn btn-ghost">Cancel</button></form>
+      <button type="button" class="btn btn-error" hx-delete="/readers/{{ reader.id }}">Delete</button>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button tabindex="-1">Close</button></form>
+</dialog>
+{% endblock %}

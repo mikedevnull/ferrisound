@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use askama::Template;
 use askama_web::WebTemplate;
 
-use super::{routes::NewReaderForm, store::Reader, token::ReaderToken};
+use super::{routes::ReaderForm, store::Reader, token::ReaderToken};
 use crate::{lyrion::Player, routes::Page};
 
 /// A card reader as shown in the UI.
@@ -116,10 +116,39 @@ pub struct NewReaderPage {
     /// Lyrion could not be queried; `players` is empty.
     pub(crate) lyrion_unavailable: bool,
     /// Values to prefill: empty at first, the rejected input after an error.
-    pub(crate) form: NewReaderForm,
+    pub(crate) form: ReaderForm,
     /// Why the submitted form was rejected.
     pub(crate) error: Option<&'static str>,
     pub(crate) max_label_chars: usize,
+}
+
+/// Form for changing or deleting an existing reader.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/configure.html")]
+pub struct ConfigureReaderPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    /// The reader as currently stored.
+    pub(crate) reader: Reader,
+    /// Players to choose from, sorted by name.
+    pub(crate) players: Vec<Player>,
+    /// Lyrion could not be queried; `players` is empty and the player can't be changed.
+    pub(crate) lyrion_unavailable: bool,
+    /// Values to prefill: the stored ones at first, the rejected input after an error.
+    pub(crate) form: ReaderForm,
+    /// Why the submitted form was rejected.
+    pub(crate) error: Option<&'static str>,
+    pub(crate) max_label_chars: usize,
+}
+
+impl ConfigureReaderPage {
+    /// Whether the selected player is among `players`. If not (Lyrion is
+    /// unreachable or forgot the player), it needs an option of its own.
+    fn selected_player_listed(&self) -> bool {
+        self.players
+            .iter()
+            .any(|player| player.id.as_str() == self.form.player_id)
+    }
 }
 
 /// Confirmation after adding a reader; the only place its token is ever shown.
@@ -223,7 +252,7 @@ mod tests {
     fn id_and_configure_link() {
         let html = render(ReaderState::Idle);
         assert!(html.contains(r#"id="reader-AB12""#));
-        assert!(html.contains(r#"href="/readers/AB12/configure""#));
+        assert!(html.contains(r#"href="/readers/AB12""#));
     }
 
     #[test]

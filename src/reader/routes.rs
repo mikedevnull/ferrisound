@@ -1,37 +1,41 @@
 use actix_web::{
-    CustomizeResponder, Either, Responder,
+    CustomizeResponder, Either, HttpResponse, Responder,
     http::{
         StatusCode,
         header::{CACHE_CONTROL, HeaderValue},
     },
-    web::{self, Data, Form, Path, ServiceConfig},
+    web::{self, Data, Form, Path, Redirect, ServiceConfig},
 };
 use serde::Deserialize;
 
 use super::{
-    store::{ReaderId, Readers},
-    templates::{NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial, ReaderView},
+    store::{Reader, ReaderId, Readers},
+    templates::{
+        ConfigureReaderPage, NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial,
+        ReaderView,
+    },
 };
 use crate::{
     error::WebError,
-    lyrion::{LyrionApi, LyrionClient, PlayerId},
+    lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     routes::Page,
 };
 
 const MAX_LABEL_CHARS: usize = 64;
 
-/// Fields of the "Add reader" form, as submitted.
+/// Fields of the "Add reader" and "Configure reader" forms, as submitted.
 #[derive(Debug, Default, Deserialize)]
-pub struct NewReaderForm {
+pub struct ReaderForm {
     pub label: String,
-    /// Missing if no player was chosen: browsers don't submit the placeholder.
+    /// Missing if no player was chosen: browsers submit neither the placeholder
+    /// nor a disabled field.
     #[serde(default)]
     pub player_id: String,
 }
 
-impl NewReaderForm {
-    /// The trimmed label and the player, or a message for the user.
-    fn validate(&self) -> Result<(&str, PlayerId), &'static str> {
+impl ReaderForm {
+    /// The trimmed label, or a message for the user.
+    fn validate_label(&self) -> Result<&str, &'static str> {
         let label = self.label.trim();
         if label.is_empty() {
             return Err("Enter a name for the reader.");
@@ -39,6 +43,12 @@ impl NewReaderForm {
         if label.chars().count() > MAX_LABEL_CHARS {
             return Err("The name is too long.");
         }
+        Ok(label)
+    }
+
+    /// The trimmed label and the player, or a message for the user.
+    fn validate(&self) -> Result<(&str, PlayerId), &'static str> {
+        let label = self.validate_label()?;
         if self.player_id.is_empty() {
             return Err("Choose the player this reader controls.");
         }
@@ -60,27 +70,28 @@ pub async fn index(readers: Data<Readers>) -> Result<ReaderIndexPage, WebError> 
 /// Form for adding a reader. Still renders if Lyrion is unreachable, with
 /// a notice instead of the player list.
 async fn new_reader<L: LyrionApi>(lyrion: Data<L>) -> NewReaderPage {
-    new_reader_page(lyrion.get_ref(), NewReaderForm::default(), None).await
+    new_reader_page(lyrion.get_ref(), ReaderForm::default(), None).await
+}
+
+/// Lyrion's players sorted by name, or `None` if it can't be queried.
+async fn sorted_players<L: LyrionApi>(lyrion: &L) -> Option<Vec<Player>> {
+    // The client already logs the error in its span.
+    let mut players = lyrion.players().await.ok()?;
+    players.sort_by_cached_key(|player| player.name.to_lowercase());
+    Some(players)
 }
 
 async fn new_reader_page<L: LyrionApi>(
     lyrion: &L,
-    form: NewReaderForm,
+    form: ReaderForm,
     error: Option<&'static str>,
 ) -> NewReaderPage {
-    // The client already logs the error in its span.
-    let (players, lyrion_unavailable) = match lyrion.players().await {
-        Ok(mut players) => {
-            players.sort_by_cached_key(|player| player.name.to_lowercase());
-            (players, false)
-        }
-        Err(_) => (Vec::new(), true),
-    };
+    let players = sorted_players(lyrion).await;
     NewReaderPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
-        players,
-        lyrion_unavailable,
+        lyrion_unavailable: players.is_none(),
+        players: players.unwrap_or_default(),
         form,
         error,
         max_label_chars: MAX_LABEL_CHARS,
@@ -90,7 +101,7 @@ async fn new_reader_page<L: LyrionApi>(
 /// Add a reader and show its token, which can't be retrieved afterwards.
 /// Invalid input gets the form back, prefilled and with an error message.
 async fn create_reader<L: LyrionApi>(
-    form: Form<NewReaderForm>,
+    form: Form<ReaderForm>,
     readers: Data<Readers>,
     lyrion: Data<L>,
 ) -> Result<
@@ -123,11 +134,96 @@ async fn create_reader<L: LyrionApi>(
     ))
 }
 
-/// htmx partial: a single reader card, for swapping into `#reader-{id}`.
-async fn reader(id: Path<String>, readers: Data<Readers>) -> Result<ReaderPartial, WebError> {
+fn parse_id(id: &str) -> Result<ReaderId, WebError> {
     // A malformed id can't belong to any reader.
-    let id: ReaderId = id.parse().map_err(|_| WebError::NotFound)?;
-    let reader = readers.get(id).await?.ok_or(WebError::NotFound)?;
+    id.parse().map_err(|_| WebError::NotFound)
+}
+
+async fn find_reader(readers: &Readers, id: &str) -> Result<Reader, WebError> {
+    readers.get(parse_id(id)?).await?.ok_or(WebError::NotFound)
+}
+
+/// Form for renaming a reader, changing its player, or deleting it.
+async fn configure_reader<L: LyrionApi>(
+    id: Path<String>,
+    readers: Data<Readers>,
+    lyrion: Data<L>,
+) -> Result<ConfigureReaderPage, WebError> {
+    let reader = find_reader(&readers, &id).await?;
+    let form = ReaderForm {
+        label: reader.label.clone(),
+        player_id: reader.player_id.to_string(),
+    };
+    Ok(configure_reader_page(lyrion.get_ref(), reader, form, None).await)
+}
+
+async fn configure_reader_page<L: LyrionApi>(
+    lyrion: &L,
+    reader: Reader,
+    mut form: ReaderForm,
+    error: Option<&'static str>,
+) -> ConfigureReaderPage {
+    let players = sorted_players(lyrion).await;
+    // Without Lyrion the player can't be changed, so show the one that stays.
+    if players.is_none() || form.player_id.is_empty() {
+        form.player_id = reader.player_id.to_string();
+    }
+    ConfigureReaderPage {
+        version: env!("CARGO_PKG_VERSION"),
+        current_page: Page::Reader,
+        reader,
+        lyrion_unavailable: players.is_none(),
+        players: players.unwrap_or_default(),
+        form,
+        error,
+        max_label_chars: MAX_LABEL_CHARS,
+    }
+}
+
+/// Save a reader's name and player, then go back to the list. The player is
+/// kept if none was submitted, which is the case while Lyrion is unreachable.
+async fn update_reader<L: LyrionApi>(
+    id: Path<String>,
+    form: Form<ReaderForm>,
+    readers: Data<Readers>,
+    lyrion: Data<L>,
+) -> Result<Either<Redirect, CustomizeResponder<ConfigureReaderPage>>, WebError> {
+    let reader = find_reader(&readers, &id).await?;
+    let form = form.into_inner();
+    let label = match form.validate_label() {
+        Ok(label) => label,
+        Err(error) => {
+            let page = configure_reader_page(lyrion.get_ref(), reader, form, Some(error)).await;
+            return Ok(Either::Right(
+                page.customize()
+                    .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+            ));
+        }
+    };
+    let player_id = if form.player_id.is_empty() {
+        reader.player_id
+    } else {
+        PlayerId::new(&form.player_id)
+    };
+    if !readers.configure(reader.id, label, &player_id).await? {
+        return Err(WebError::NotFound);
+    }
+    Ok(Either::Left(Redirect::to("/readers/").see_other()))
+}
+
+/// Delete a reader, then have htmx go back to the list. Succeeds if the reader
+/// is already gone, e.g. deleted in another tab.
+async fn delete_reader(id: Path<String>, readers: Data<Readers>) -> Result<HttpResponse, WebError> {
+    readers.delete(parse_id(&id)?).await?;
+    // Not a 303: htmx would follow it and swap the list into the button.
+    Ok(HttpResponse::NoContent()
+        .insert_header(("HX-Redirect", "/readers/"))
+        .finish())
+}
+
+/// htmx partial: a single reader card, for swapping into `#reader-{id}`.
+async fn reader_card(id: Path<String>, readers: Data<Readers>) -> Result<ReaderPartial, WebError> {
+    let reader = find_reader(&readers, &id).await?;
     Ok(ReaderPartial {
         // TODO: use the live state once readers can connect.
         reader: ReaderView::offline(reader),
@@ -141,7 +237,10 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/", web::post().to(create_reader::<LyrionClient>))
             // Before `/{id}`, which would match it too.
             .route("/new", web::get().to(new_reader::<LyrionClient>))
-            .route("/{id}", web::get().to(reader)),
+            .route("/{id}", web::get().to(configure_reader::<LyrionClient>))
+            .route("/{id}", web::post().to(update_reader::<LyrionClient>))
+            .route("/{id}", web::delete().to(delete_reader))
+            .route("/{id}/card", web::get().to(reader_card)),
     );
 }
 
@@ -198,7 +297,7 @@ mod tests {
                 player("bb:bb", "Living room", true),
             ])))
         });
-        let form = NewReaderForm {
+        let form = ReaderForm {
             label: "\"Den\"".into(),
             player_id: "bb:bb".into(),
         };
@@ -217,7 +316,7 @@ mod tests {
     #[test]
     fn validates_form() {
         let validate = |label: &str, player_id: &str| {
-            let form = NewReaderForm {
+            let form = ReaderForm {
                 label: label.into(),
                 player_id: player_id.into(),
             };
@@ -258,5 +357,72 @@ mod tests {
 
         assert!(html.contains("alert-info"));
         assert!(html.contains("disabled>Add reader"));
+    }
+
+    async fn render_configure(
+        players: Result<Vec<Player>, LyrionClientError>,
+        player_id: &str,
+        submitted_player_id: &str,
+    ) -> String {
+        let mut lyrion = MockLyrionApi::new();
+        lyrion
+            .expect_players()
+            .return_once(|| Box::pin(ready(players)));
+        let reader = Reader {
+            id: ReaderId::new(),
+            label: "Den".into(),
+            player_id: PlayerId::new(player_id),
+        };
+        let form = ReaderForm {
+            label: "New name".into(),
+            player_id: submitted_player_id.into(),
+        };
+        configure_reader_page(&lyrion, reader, form, None)
+            .await
+            .render()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn configure_preselects_player() {
+        let players = vec![
+            player("aa:aa", "Kitchen", true),
+            player("bb:bb", "Living room", true),
+        ];
+        let html = render_configure(Ok(players), "bb:bb", "bb:bb").await;
+
+        assert!(html.contains(r#"value="New name""#), "{html}");
+        assert!(html.contains(r#"<option value="bb:bb" selected>Living room</option>"#));
+        assert!(html.contains(r#"<option value="aa:aa">Kitchen</option>"#));
+        assert!(!html.contains("not known to Lyrion"));
+        assert!(!html.contains("disabled"));
+        assert!(!html.contains("alert-warning"));
+    }
+
+    #[tokio::test]
+    async fn configure_keeps_player_lyrion_does_not_list() {
+        let players = vec![player("aa:aa", "Kitchen", true)];
+        let html = render_configure(Ok(players), "bb:bb", "bb:bb").await;
+
+        assert!(
+            html.contains(r#"<option value="bb:bb" selected>bb:bb (not known to Lyrion)</option>"#),
+            "{html}"
+        );
+        assert!(html.contains(r#"<option value="aa:aa">Kitchen</option>"#));
+        assert!(!html.contains("disabled"));
+    }
+
+    #[tokio::test]
+    async fn configure_without_lyrion_only_locks_player() {
+        let error = LyrionClientError::MissingResult;
+        // A player submitted before Lyrion went away isn't shown as chosen.
+        let html = render_configure(Err(error), "bb:bb", "aa:aa").await;
+
+        assert!(html.contains("alert-warning"));
+        assert!(
+            html.contains(r#"<option value="bb:bb" selected>bb:bb</option>"#),
+            "{html}"
+        );
+        assert_eq!(html.matches("disabled").count(), 1, "only the player");
     }
 }
