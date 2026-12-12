@@ -13,6 +13,17 @@
       Name the card reader and choose the Lyrion player it should start music on.
     </p>
 
+    {% if let Some(error) = error %}
+    <div role="alert" class="alert alert-error">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+      </svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
     {% if lyrion_unavailable %}
     <div role="alert" class="alert alert-warning">
       <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
@@ -38,8 +49,8 @@
       <legend class="fieldset-legend sr-only">Reader details</legend>
 
       <label class="label text-base-content font-medium" for="label">Name</label>
-      <input type="text" id="label" name="label" class="input validator w-full" placeholder="e.g. Kids room" required
-        maxlength="64" autocomplete="off" autofocus />
+      <input type="text" id="label" name="label" value="{{ form.label }}" class="input validator w-full" placeholder="e.g. Kids room" required
+        maxlength="{{ max_label_chars }}" autocomplete="off" autofocus />
       <p class="validator-hint hidden">Enter a name for the reader.</p>
 
       <label class="label text-base-content font-medium mt-3" for="player_id">Player</label>
@@ -47,7 +58,7 @@
         %}disabled{% endif %}>
         <option value="" disabled selected>Choose a player</option>
         {% for player in players %}
-        <option value="{{ player.id }}">{{ player.name }}{% if !player.connected %} (offline){% endif %}</option>
+        <option value="{{ player.id }}" {%- if player.id.as_str() == form.player_id %} selected{% endif %}>{{ player.name }}{% if !player.connected %} (offline){% endif %}</option>
         {% endfor %}
       </select>
       <p class="validator-hint hidden">Choose the player this reader controls.</p>

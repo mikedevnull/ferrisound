@@ -22,7 +22,7 @@ async fn index_renders() {
         .await
         .unwrap();
     assert!(body.contains("/static/htmx.min.js"));
-    assert!(body.contains(r#"id="reader-7F3A""#));
+    assert!(body.contains("No readers registered yet."));
 }
 
 #[tokio::test]
@@ -34,7 +34,7 @@ async fn reader_and_tags_pages_render() {
         .text()
         .await
         .unwrap();
-    assert!(body.contains(r#"id="reader-7F3A""#));
+    assert!(body.contains("No readers registered yet."));
 
     let res = reqwest::get(format!("{}/tags/", app.base_url))
         .await
@@ -46,18 +46,37 @@ async fn reader_and_tags_pages_render() {
 #[tokio::test]
 async fn reader_partial_renders() {
     let app = common::spawn_app().await;
-    let res = reqwest::get(format!("{}/readers/5A6B", app.base_url))
+    post_reader(&app, "label=Kitchen&player_id=aa%3Abb").await;
+
+    // The list is the only place that shows the generated id.
+    let list = reqwest::get(format!("{}/readers/", app.base_url))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let (_, rest) = list.split_once(r#"id="reader-"#).expect("reader is listed");
+    let (id, _) = rest.split_once('"').unwrap();
+
+    let res = reqwest::get(format!("{}/readers/{id}", app.base_url))
         .await
         .unwrap();
     assert!(res.status().is_success());
     let body = res.text().await.unwrap();
-    assert!(body.contains("New card detected"));
+    assert!(body.contains("Kitchen"));
+    assert!(body.contains("Offline"));
     assert!(!body.contains("<html"));
+}
 
-    let res = reqwest::get(format!("{}/readers/nope", app.base_url))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+#[tokio::test]
+async fn unknown_reader_is_not_found() {
+    let app = common::spawn_app().await;
+    for id in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let res = reqwest::get(format!("{}/readers/{id}", app.base_url))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}");
+    }
 }
 
 #[tokio::test]
@@ -109,4 +128,40 @@ async fn new_reader_form_renders() {
     assert!(body.contains(r#"name="label""#));
     assert!(body.contains(r#"name="player_id""#));
     assert!(body.contains("alert-warning"));
+}
+
+async fn post_reader(app: &common::TestApp, body: &'static str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/readers/", app.base_url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn creating_a_reader_shows_its_token() {
+    let app = common::spawn_app().await;
+    let res = post_reader(&app, "label=+Kids+%26+co+&player_id=aa%3Abb").await;
+
+    assert_eq!(res.status(), reqwest::StatusCode::CREATED);
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    let body = res.text().await.unwrap();
+    assert!(body.contains(">Kids &#38; co</strong>"), "{body}");
+    assert!(body.contains(r#"value="fs_"#));
+    assert!(body.contains("only time"));
+}
+
+#[tokio::test]
+async fn creating_a_reader_with_invalid_input_returns_the_form() {
+    let app = common::spawn_app().await;
+    for input in ["label=++&player_id=aa%3Abb", "label=Kitchen"] {
+        let res = post_reader(&app, input).await;
+        assert_eq!(res.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("alert-error"), "{input}");
+        assert!(body.contains(r#"name="label""#), "{input}");
+        assert!(!body.contains("fs_"), "{input}");
+    }
 }

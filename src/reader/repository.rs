@@ -31,6 +31,14 @@ impl std::fmt::Display for ReaderId {
     }
 }
 
+impl std::str::FromStr for ReaderId {
+    type Err = uuid::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        s.parse().map(Self)
+    }
+}
+
 /// A tag reader's configuration as stored in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reader {

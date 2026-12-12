@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Reader added · ferrisound{% endblock %}
+
+{% block content %}
+<div class="py-4">
+  <h1 class="text-xl font-semibold">Reader added</h1>
+</div>
+
+<div class="card card-border mx-auto max-w-lg">
+  <div class="card-body gap-4">
+    <p>
+      <strong class="break-words">{{ label }}</strong> is registered. Enter this token in the reader's configuration so
+      it can connect.
+    </p>
+
+    <div role="alert" class="alert alert-warning">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+      </svg>
+      <span>Copy the token now. This is the only time it's shown, and it can't be retrieved later.</span>
+    </div>
+
+    <div>
+      <label class="label text-base-content font-medium mb-1" for="token">Token</label>
+      <div class="join w-full">
+        <input type="text" id="token" value="{{ token.as_str() }}" class="input join-item grow font-mono text-xs" readonly
+          autocomplete="off" spellcheck="false" />
+        <button type="button" id="copy-token" class="btn btn-primary join-item">Copy</button>
+      </div>
+      <p id="copy-status" role="status" class="text-sm mt-1 min-h-5"></p>
+    </div>
+
+    <div class="card-actions justify-end">
+      <a href="/readers/" class="btn">Done</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const input = document.getElementById("token");
+    const status = document.getElementById("copy-status");
+
+    async function copy() {
+      // navigator.clipboard only exists on HTTPS and localhost, but ferrisound
+      // is typically served over plain HTTP in the home network.
+      if (navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(input.value);
+          return true;
+        } catch { /* permission denied: try the fallback */ }
+      }
+      input.select();
+      return document.execCommand("copy");
+    }
+
+    input.addEventListener("focus", () => input.select());
+    document.getElementById("copy-token").addEventListener("click", async () => {
+      if (await copy()) {
+        status.textContent = "Token copied.";
+      } else {
+        input.select();
+        status.textContent = "Couldn't copy automatically. The token is selected, so copy it manually.";
+      }
+    });
+  })();
+</script>
+{% endblock %}

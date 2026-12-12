@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use askama::Template;
 use askama_web::WebTemplate;
 
+use super::{repository::Reader, routes::NewReaderForm, token::ReaderToken};
 use crate::{lyrion::Player, routes::Page};
 
 /// A card reader as shown in the UI.
@@ -15,12 +16,24 @@ pub struct ReaderView {
     pub state: ReaderState,
 }
 
+impl ReaderView {
+    /// View of a reader that is not connected.
+    pub fn offline(reader: Reader) -> Self {
+        Self {
+            id: reader.id.to_string(),
+            name: reader.label,
+            state: ReaderState::Offline { last_seen: None },
+        }
+    }
+}
+
 /// What the reader is currently doing.
 pub enum ReaderState {
     /// Reader is not connected.
     Offline {
         /// Human-readable, already formatted (e.g. "2 min ago").
-        last_seen: String,
+        /// `None` if unknown.
+        last_seen: Option<String>,
     },
     /// Connected, no card on the reader.
     Idle,
@@ -64,7 +77,10 @@ impl ReaderState {
 
     pub fn subtitle(&self) -> Cow<'_, str> {
         match self {
-            Self::Offline { last_seen } => format!("Last seen {last_seen}").into(),
+            Self::Offline {
+                last_seen: Some(last_seen),
+            } => format!("Last seen {last_seen}").into(),
+            Self::Offline { last_seen: None } => "Not connected".into(),
             Self::Idle => "Waiting for a card…".into(),
             Self::Active { subtitle, .. } => subtitle.as_str().into(),
             Self::NewCard { uid } => format!("UID {uid}").into(),
@@ -99,6 +115,21 @@ pub struct NewReaderPage {
     pub(crate) players: Vec<Player>,
     /// Lyrion could not be queried; `players` is empty.
     pub(crate) lyrion_unavailable: bool,
+    /// Values to prefill: empty at first, the rejected input after an error.
+    pub(crate) form: NewReaderForm,
+    /// Why the submitted form was rejected.
+    pub(crate) error: Option<&'static str>,
+    pub(crate) max_label_chars: usize,
+}
+
+/// Confirmation after adding a reader; the only place its token is ever shown.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/created.html")]
+pub struct ReaderCreatedPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    pub(crate) label: String,
+    pub(crate) token: ReaderToken,
 }
 
 /// htmx partial: a single reader card, swappable via `#reader-{id}`.
@@ -106,41 +137,6 @@ pub struct NewReaderPage {
 #[template(path = "reader/_reader.html")]
 pub struct ReaderPartial {
     pub reader: ReaderView,
-}
-
-/// Placeholder data until readers come from the backend: one per state.
-pub fn demo_readers() -> Vec<ReaderView> {
-    let reader = |id: &str, name: &str, state| ReaderView {
-        id: id.into(),
-        name: name.into(),
-        state,
-    };
-    vec![
-        reader(
-            "7F3A",
-            "Kitchen",
-            ReaderState::Offline {
-                last_seen: "2 min ago".into(),
-            },
-        ),
-        reader("1B2C", "Living room", ReaderState::Idle),
-        reader(
-            "9D4E",
-            "Kids room",
-            ReaderState::Active {
-                title: "Card title".into(),
-                subtitle: "Subtitle".into(),
-                image_url: Some("/ferrisound-icon.svg".into()),
-            },
-        ),
-        reader(
-            "5A6B",
-            "Bedroom",
-            ReaderState::NewCard {
-                uid: "04:E1:9C:77".into(),
-            },
-        ),
-    ]
 }
 
 #[cfg(test)]
@@ -162,13 +158,21 @@ mod tests {
     #[test]
     fn offline() {
         let html = render(ReaderState::Offline {
-            last_seen: "2 min ago".into(),
+            last_seen: Some("2 min ago".into()),
         });
         assert!(html.contains("border-error border-dashed"));
         assert!(html.contains("status-error"));
         assert!(html.contains("Offline"));
         assert!(html.contains("Last seen 2 min ago"));
         assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn offline_without_last_seen() {
+        let html = render(ReaderState::Offline { last_seen: None });
+        assert!(html.contains("Offline"));
+        assert!(html.contains("Not connected"));
+        assert!(!html.contains("Last seen"));
     }
 
     #[test]
