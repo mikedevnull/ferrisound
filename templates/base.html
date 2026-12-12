@@ -40,10 +40,11 @@
     <div class="flex-none">
       <ul class="menu menu-horizontal px-1">
         <li>
-          <a href="/readers/" {% if current_page == Page::Reader %}class="menu-active" aria-current="page"{% endif %}>Readers</a>
+          <a href="/readers/" {% if current_page==Page::Reader %}class="menu-active" aria-current="page" {% endif
+            %}>Readers</a>
         </li>
         <li>
-          <a href="/tags/" {% if current_page == Page::Tag %}class="menu-active" aria-current="page"{% endif %}>Tags</a>
+          <a href="/tags/" {% if current_page==Page::Tag %}class="menu-active" aria-current="page" {% endif %}>Tags</a>
         </li>
       </ul>
     </div>
@@ -52,7 +53,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="footer footer-center p-4 text-base-content/60 text-sm">
-    {% block footer %}{% endblock %}
+    {% block footer %}ferrisound v{{ version }}{% endblock %}
   </footer>
 </body>
 
