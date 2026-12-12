@@ -6,19 +6,23 @@ use actix_web::{
     },
     web::{self, Data, Form, Path, Redirect, ServiceConfig},
 };
+use std::time::Instant;
+
 use serde::Deserialize;
 
 use super::{
+    live::{LiveReaders, LiveState},
     store::{Reader, ReaderId, Readers},
     templates::{
         ConfigureReaderPage, NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial,
-        ReaderView,
+        ReaderState, ReaderView, format_ago,
     },
 };
 use crate::{
     error::WebError,
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     routes::Page,
+    tags::Tags,
 };
 
 const MAX_LABEL_CHARS: usize = 64;
@@ -56,14 +60,61 @@ impl ReaderForm {
     }
 }
 
+/// What to show for a reader, given its last report (if any since the server started).
+async fn reader_state(
+    live: Option<LiveState>,
+    tags: &Tags,
+    now: Instant,
+) -> Result<ReaderState, WebError> {
+    let Some(live) = live else {
+        return Ok(ReaderState::Offline { last_seen: None });
+    };
+    if !live.is_online(now) {
+        let elapsed = now.saturating_duration_since(live.last_seen);
+        return Ok(ReaderState::Offline {
+            last_seen: Some(format_ago(elapsed)),
+        });
+    }
+    let Some(uid) = live.tag else {
+        return Ok(ReaderState::Idle);
+    };
+    Ok(match tags.find_by_uid(&uid).await? {
+        Some(tag) => ReaderState::Active {
+            title: tag.title,
+            subtitle: tag.subtitle.unwrap_or_default(),
+            image_url: tag.image_url,
+        },
+        None => ReaderState::NewCard {
+            uid: uid.to_string(),
+        },
+    })
+}
+
+async fn reader_view(
+    reader: Reader,
+    live: &LiveReaders,
+    tags: &Tags,
+    now: Instant,
+) -> Result<ReaderView, WebError> {
+    let state = reader_state(live.get(reader.id), tags, now).await?;
+    Ok(ReaderView::new(reader, state))
+}
+
 /// All readers. Also served as the site's start page.
-pub async fn index(readers: Data<Readers>) -> Result<ReaderIndexPage, WebError> {
-    let readers = readers.list().await?;
+pub async fn index(
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+    tags: Data<Tags>,
+) -> Result<ReaderIndexPage, WebError> {
+    let now = Instant::now();
+    let mut views = Vec::new();
+    for reader in readers.list().await? {
+        views.push(reader_view(reader, &live, &tags, now).await?);
+    }
     Ok(ReaderIndexPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
-        // TODO: use the live state once readers can connect.
-        readers: readers.into_iter().map(ReaderView::offline).collect(),
+        readers: views,
     })
 }
 
@@ -213,8 +264,14 @@ async fn update_reader<L: LyrionApi>(
 
 /// Delete a reader, then have htmx go back to the list. Succeeds if the reader
 /// is already gone, e.g. deleted in another tab.
-async fn delete_reader(id: Path<String>, readers: Data<Readers>) -> Result<HttpResponse, WebError> {
-    readers.delete(parse_id(&id)?).await?;
+async fn delete_reader(
+    id: Path<String>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<HttpResponse, WebError> {
+    let id = parse_id(&id)?;
+    readers.delete(id).await?;
+    live.remove(id);
     // Not a 303: htmx would follow it and swap the list into the button.
     Ok(HttpResponse::NoContent()
         .insert_header(("HX-Redirect", "/readers/"))
@@ -222,11 +279,15 @@ async fn delete_reader(id: Path<String>, readers: Data<Readers>) -> Result<HttpR
 }
 
 /// htmx partial: a single reader card, for swapping into `#reader-{id}`.
-async fn reader_card(id: Path<String>, readers: Data<Readers>) -> Result<ReaderPartial, WebError> {
+async fn reader_card(
+    id: Path<String>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+    tags: Data<Tags>,
+) -> Result<ReaderPartial, WebError> {
     let reader = find_reader(&readers, &id).await?;
     Ok(ReaderPartial {
-        // TODO: use the live state once readers can connect.
-        reader: ReaderView::offline(reader),
+        reader: reader_view(reader, &live, &tags, Instant::now()).await?,
     })
 }
 
@@ -381,6 +442,55 @@ mod tests {
             .await
             .render()
             .unwrap()
+    }
+
+    async fn tags_with_abbey_road() -> Tags {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO tag (id, uid, title, subtitle, playback_ref) \
+             VALUES ('6f1c2a3e-0000-4000-8000-000000000001', '04E1', 'Abbey Road', 'The Beatles', 'album_id:42')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        Tags::new(pool)
+    }
+
+    #[tokio::test]
+    async fn reader_state_from_live_state() {
+        let tags = tags_with_abbey_road().await;
+        let now = Instant::now();
+        let live = |tag: Option<&str>, ago_secs: u64| {
+            Some(LiveState {
+                tag: tag.map(|t| t.parse().unwrap()),
+                last_seen: now - std::time::Duration::from_secs(ago_secs),
+            })
+        };
+        let state = async |live| reader_state(live, &tags, now).await.unwrap();
+
+        assert!(matches!(
+            state(None).await,
+            ReaderState::Offline { last_seen: None }
+        ));
+        assert!(matches!(
+            state(live(Some("04E1"), 300)).await,
+            ReaderState::Offline { last_seen: Some(s) } if s == "5 min ago"
+        ));
+        assert!(matches!(state(live(None, 0)).await, ReaderState::Idle));
+        assert!(matches!(
+            state(live(Some("04E1"), 10)).await,
+            ReaderState::Active { title, subtitle, image_url: None }
+                if title == "Abbey Road" && subtitle == "The Beatles"
+        ));
+        assert!(matches!(
+            state(live(Some("FF"), 10)).await,
+            ReaderState::NewCard { uid } if uid == "FF"
+        ));
     }
 
     #[tokio::test]

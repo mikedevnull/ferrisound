@@ -1,6 +1,7 @@
 {# Reader card. Expects a `ReaderView` named `reader` in scope. #}
-{# Compact on mobile, banner from md up. #}
-<div id="reader-{{ reader.id }}" class="card card-border bg-base-100 {{ reader.state.border_class() }}">
+{# Compact on mobile, banner from md up. Polls for what the reader reports. #}
+<div id="reader-{{ reader.id }}" class="card card-border bg-base-100 {{ reader.state.border_class() }}"
+  hx-get="/readers/{{ reader.id }}/card" hx-trigger="every 3s" hx-swap="outerHTML">
   <div class="p-2 md:p-3 flex items-center gap-2 md:gap-4">
     <div class="w-10 md:w-16 shrink-0 aspect-square">
       {% if let Some(url) = reader.state.image_url() %}

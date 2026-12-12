@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: TagId\", uid, title, subtitle, image_url,\n                      playback_ref AS \"playback_ref: PlaybackRef\",\n                      created_at AS \"created_at: PrimitiveDateTime\"\n               FROM tag",
+  "query": "SELECT id AS \"id: TagId\", uid AS \"uid: TagUid\", title, subtitle, image_url,\n                      playback_ref AS \"playback_ref: PlaybackRef\",\n                      created_at AS \"created_at: PrimitiveDateTime\"\n               FROM tag WHERE uid = ?",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "uid",
+        "name": "uid: TagUid",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
@@ -82,7 +82,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -94,5 +94,5 @@
       false
     ]
   },
-  "hash": "42598b9a7dc9c9868c2eee0a4cd5237d3535055399bb1a03c44801d3db81ee83"
+  "hash": "0ed3c767c09f2ca87f18e8fad86ba3ed579cb048dbc4c8375b6e06412bd31d11"
 }

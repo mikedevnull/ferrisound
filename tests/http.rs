@@ -235,3 +235,106 @@ async fn deleting_a_reader() {
     let body = get(&app, "/readers/").await.text().await.unwrap();
     assert!(body.contains("No readers registered yet."));
 }
+
+// ---- reader API ----------------------------------------------------------------
+
+/// Create a reader called "Kitchen" and return its id and token.
+async fn create_reader_with_token(app: &common::TestApp) -> (String, String) {
+    let page = post_reader(app, "label=Kitchen&player_id=aa%3Abb")
+        .await
+        .text()
+        .await
+        .unwrap();
+    let (_, rest) = page.split_once(r#"value="fs_"#).expect("token is shown");
+    let (token, _) = rest.split_once('"').unwrap();
+    let list = get(app, "/readers/").await.text().await.unwrap();
+    let (_, rest) = list.split_once(r#"id="reader-"#).expect("reader is listed");
+    let (id, _) = rest.split_once('"').unwrap();
+    (id.to_owned(), format!("fs_{token}"))
+}
+
+async fn report(app: &common::TestApp, auth: Option<&str>, body: &str) -> reqwest::Response {
+    let mut request = reqwest::Client::new()
+        .put(format!("{}/api/v1/reader/state", app.base_url))
+        .body(body.to_owned());
+    if let Some(auth) = auth {
+        request = request.header("authorization", auth);
+    }
+    request.send().await.unwrap()
+}
+
+async fn card(app: &common::TestApp, id: &str) -> String {
+    get(app, &format!("/readers/{id}/card"))
+        .await
+        .text()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn reports_show_on_the_reader_card() {
+    let app = common::spawn_app().await;
+    let (id, token) = create_reader_with_token(&app).await;
+    let auth = format!("Bearer {token}");
+    assert!(card(&app, &id).await.contains("Not connected"));
+
+    // Without Content-Type, as some small HTTP clients send it.
+    let res = report(&app, Some(&auth), r#"{"tag": null}"#).await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    assert!(card(&app, &id).await.contains("Waiting for a card"));
+
+    let res = report(&app, Some(&auth), r#"{"tag": "04:e1:9c:77", "extra": 1}"#).await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    let body = card(&app, &id).await;
+    assert!(body.contains("New card detected"), "{body}");
+    assert!(body.contains("UID 04E19C77"), "{body}");
+
+    // The scheme is case-insensitive.
+    report(&app, Some(&format!("bearer {token}")), r#"{"tag": null}"#).await;
+    assert!(card(&app, &id).await.contains("Waiting for a card"));
+}
+
+#[tokio::test]
+async fn reports_need_a_valid_token() {
+    let app = common::spawn_app().await;
+    let (id, token) = create_reader_with_token(&app).await;
+    let body = r#"{"tag": null}"#;
+
+    for auth in [
+        None,
+        Some("Bearer fs_wrong".to_owned()),
+        Some(format!("Basic {token}")),
+        Some(token.clone()),
+    ] {
+        let res = report(&app, auth.as_deref(), body).await;
+        assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED, "{auth:?}");
+        assert_eq!(res.headers()["www-authenticate"], "Bearer");
+    }
+    assert!(card(&app, &id).await.contains("Not connected"));
+
+    // A deleted reader's token stops working.
+    reqwest::Client::new()
+        .delete(format!("{}/readers/{id}", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    let res = report(&app, Some(&format!("Bearer {token}")), body).await;
+    assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn invalid_reports_are_rejected() {
+    let app = common::spawn_app().await;
+    let (id, token) = create_reader_with_token(&app).await;
+    let auth = format!("Bearer {token}");
+
+    for body in ["{}", r#"{"tag": "xyz"}"#, r#"{"tag": ""}"#, "not json", ""] {
+        let res = report(&app, Some(&auth), body).await;
+        assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST, "{body:?}");
+    }
+    let huge = format!(r#"{{"tag": null, "x": "{}"}}"#, "a".repeat(2000));
+    let res = report(&app, Some(&auth), &huge).await;
+    assert!(res.status().is_client_error(), "{}", res.status());
+
+    assert!(card(&app, &id).await.contains("Not connected"));
+}
