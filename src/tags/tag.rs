@@ -3,6 +3,7 @@
 use time::PrimitiveDateTime;
 use uuid::{Uuid, fmt::Hyphenated};
 
+use super::TagUid;
 use crate::lyrion::PlaybackRef;
 
 /// Primary key of a tag. Stored as hyphenated TEXT so the database stays readable.
@@ -42,8 +43,8 @@ impl std::fmt::Display for TagId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tag {
     pub id: TagId,
-    /// RFID tag UID as reported by the reader, e.g. `04:E1:9C:77`.
-    pub uid: String,
+    /// RFID tag UID as reported by the reader.
+    pub uid: TagUid,
     pub title: String,
     pub subtitle: Option<String>,
     /// Absolute URL or site-relative path to the cover image.
@@ -71,7 +72,7 @@ mod tests {
 
         let id = TagId::new();
         sqlx::query!(
-            "INSERT INTO tag (id, uid, title, playback_ref) VALUES (?, '04:E1', 'Abbey Road', 'album_id:42')",
+            "INSERT INTO tag (id, uid, title, playback_ref) VALUES (?, '04E1', 'Abbey Road', 'album_id:42')",
             id
         )
         .execute(&pool)
@@ -80,7 +81,7 @@ mod tests {
 
         let tag = sqlx::query_as!(
             Tag,
-            r#"SELECT id AS "id: TagId", uid, title, subtitle, image_url,
+            r#"SELECT id AS "id: TagId", uid AS "uid: TagUid", title, subtitle, image_url,
                       playback_ref AS "playback_ref: PlaybackRef",
                       created_at AS "created_at: PrimitiveDateTime"
                FROM tag"#
@@ -89,6 +90,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(tag.id, id);
+        assert_eq!(tag.uid.as_str(), "04E1");
         assert_eq!(tag.title, "Abbey Road");
         assert_eq!(tag.subtitle, None);
         assert_eq!(tag.playback_ref, PlaybackRef::new("album_id:42"));

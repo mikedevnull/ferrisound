@@ -1,6 +1,6 @@
 //! Reader card view model and its htmx partial.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Duration};
 
 use askama::Template;
 use askama_web::WebTemplate;
@@ -17,13 +17,27 @@ pub struct ReaderView {
 }
 
 impl ReaderView {
-    /// View of a reader that is not connected.
-    pub fn offline(reader: Reader) -> Self {
+    pub fn new(reader: Reader, state: ReaderState) -> Self {
         Self {
             id: reader.id.to_string(),
             name: reader.label,
-            state: ReaderState::Offline { last_seen: None },
+            state,
         }
+    }
+}
+
+/// How long ago something happened, e.g. "5 min ago". Coarse on purpose:
+/// it is only shown for readers that have been offline for over a minute.
+pub fn format_ago(elapsed: Duration) -> String {
+    let minutes = elapsed.as_secs() / 60;
+    match minutes {
+        0 => "just now".into(),
+        1..60 => format!("{minutes} min ago"),
+        60..1440 => format!("{} h ago", minutes / 60),
+        _ => match minutes / 1440 {
+            1 => "1 day ago".into(),
+            days => format!("{days} days ago"),
+        },
     }
 }
 
@@ -36,35 +50,14 @@ pub enum ReaderState {
         last_seen: Option<String>,
     },
     /// Connected, no card on the reader.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "not constructed until live reader status is wired up"
-        )
-    )]
     Idle,
     /// A known card is on the reader.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "not constructed until live reader status is wired up"
-        )
-    )]
     Active {
         title: String,
         subtitle: String,
         image_url: Option<String>,
     },
     /// A card that is not configured yet is on the reader.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "not constructed until live reader status is wired up"
-        )
-    )]
     NewCard { uid: String },
 }
 
@@ -261,12 +254,31 @@ mod tests {
     #[test]
     fn new_card() {
         let html = render(ReaderState::NewCard {
-            uid: "04:E1:9C:77".into(),
+            uid: "04E19C77".into(),
         });
         assert!(html.contains("border-secondary"));
         assert!(html.contains("status-warning"));
         assert!(html.contains("New card detected"));
-        assert!(html.contains("UID 04:E1:9C:77"));
+        assert!(html.contains("UID 04E19C77"));
+    }
+
+    #[test]
+    fn formats_ago() {
+        let min = |m: u64| format_ago(Duration::from_secs(m * 60));
+        assert_eq!(format_ago(Duration::from_secs(59)), "just now");
+        assert_eq!(min(1), "1 min ago");
+        assert_eq!(min(59), "59 min ago");
+        assert_eq!(min(60), "1 h ago");
+        assert_eq!(min(23 * 60 + 59), "23 h ago");
+        assert_eq!(min(24 * 60), "1 day ago");
+        assert_eq!(min(3 * 24 * 60), "3 days ago");
+    }
+
+    #[test]
+    fn polls_for_updates() {
+        let html = render(ReaderState::Idle);
+        assert!(html.contains(r#"hx-get="/readers/AB12/card""#));
+        assert!(html.contains(r#"hx-swap="outerHTML""#));
     }
 
     #[test]
