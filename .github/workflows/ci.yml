@@ -52,6 +52,25 @@ jobs:
       - run: cargo build --locked --workspace --all-targets
       - run: cargo test --locked --workspace
 
+  sqlx:
+    name: sqlx query cache
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD: "1"
+      DATABASE_URL: sqlite://${{ github.workspace }}/ci.db?mode=rwc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sqlx
+      - uses: ./.github/actions/assets
+      # rust-cache keeps ~/.cargo/bin, so this is a no-op once cached.
+      - run: cargo install --locked sqlx-cli --version '~0.9' --no-default-features --features sqlite,rustls
+      - run: sqlx migrate run
+      # Fails if .sqlx/ doesn't match the queries and migrations: run `just db-prepare` and commit.
+      - run: cargo sqlx prepare --workspace --check -- --all-targets --all-features
+
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
@@ -79,7 +98,7 @@ jobs:
   docker:
     name: Docker
     # Only build (and on main, push) images once everything else is green.
-    needs: [fmt, clippy, test, e2e]
+    needs: [fmt, clippy, test, sqlx, e2e]
     uses: ./.github/workflows/docker.yml
     permissions:
       contents: read

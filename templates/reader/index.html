@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="flex items-center justify-between py-4">
+  <h1 class="text-xl font-semibold">Readers</h1>
+  <a class="btn btn-primary" href="/readers/new"> <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none"
+      viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+    </svg>Add reader</a>
+</div>
+<div class="gap-4 flex flex-col ">
+  {% if readers.is_empty() %}
+  <div class="hero py-16 bg-base-300 rounded">
+    <div class="hero-content text-center">
+      <div>
+        <h1 class="text-2xl font-bold">No readers registered yet.</h1>
+        <p class="opacity-60"><a href="/readers/new">Go ahead and add one now</a>.</p>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  {% for reader in readers %}
+  {% include "reader/_reader.html" %}
+  {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

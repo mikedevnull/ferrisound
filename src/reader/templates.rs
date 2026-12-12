@@ -1,0 +1,289 @@
+//! Reader card view model and its htmx partial.
+
+use std::borrow::Cow;
+
+use askama::Template;
+use askama_web::WebTemplate;
+
+use super::{routes::ReaderForm, store::Reader, token::ReaderToken};
+use crate::{lyrion::Player, routes::Page};
+
+/// A card reader as shown in the UI.
+pub struct ReaderView {
+    /// Used in links and as the DOM id (`reader-{id}`) for htmx swaps.
+    pub id: String,
+    pub name: String,
+    pub state: ReaderState,
+}
+
+impl ReaderView {
+    /// View of a reader that is not connected.
+    pub fn offline(reader: Reader) -> Self {
+        Self {
+            id: reader.id.to_string(),
+            name: reader.label,
+            state: ReaderState::Offline { last_seen: None },
+        }
+    }
+}
+
+/// What the reader is currently doing.
+pub enum ReaderState {
+    /// Reader is not connected.
+    Offline {
+        /// Human-readable, already formatted (e.g. "2 min ago").
+        /// `None` if unknown.
+        last_seen: Option<String>,
+    },
+    /// Connected, no card on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
+    Idle,
+    /// A known card is on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
+    Active {
+        title: String,
+        subtitle: String,
+        image_url: Option<String>,
+    },
+    /// A card that is not configured yet is on the reader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "not constructed until live reader status is wired up"
+        )
+    )]
+    NewCard { uid: String },
+}
+
+impl ReaderState {
+    pub fn border_class(&self) -> &'static str {
+        match self {
+            Self::Offline { .. } => "border-error border-dashed",
+            Self::Idle => "border-primary/30",
+            Self::Active { .. } => "border-primary",
+            Self::NewCard { .. } => "border-secondary",
+        }
+    }
+
+    pub fn status_class(&self) -> &'static str {
+        match self {
+            Self::Offline { .. } => "status-error",
+            Self::Idle => "status-neutral",
+            Self::Active { .. } => "status-success",
+            Self::NewCard { .. } => "status-warning",
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Offline { .. } => "Offline",
+            Self::Idle => "Idle",
+            Self::Active { title, .. } => title,
+            Self::NewCard { .. } => "New card detected",
+        }
+    }
+
+    pub fn subtitle(&self) -> Cow<'_, str> {
+        match self {
+            Self::Offline {
+                last_seen: Some(last_seen),
+            } => format!("Last seen {last_seen}").into(),
+            Self::Offline { last_seen: None } => "Not connected".into(),
+            Self::Idle => "Waiting for a card…".into(),
+            Self::Active { subtitle, .. } => subtitle.as_str().into(),
+            Self::NewCard { uid } => format!("UID {uid}").into(),
+        }
+    }
+
+    /// Card image; `None` renders the placeholder.
+    pub fn image_url(&self) -> Option<&str> {
+        match self {
+            Self::Active { image_url, .. } => image_url.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// Full page listing all readers.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/index.html")]
+pub struct ReaderIndexPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    pub(crate) readers: Vec<ReaderView>,
+}
+
+/// Form for registering a new reader.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/new.html")]
+pub struct NewReaderPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    /// Players to choose from, sorted by name.
+    pub(crate) players: Vec<Player>,
+    /// Lyrion could not be queried; `players` is empty.
+    pub(crate) lyrion_unavailable: bool,
+    /// Values to prefill: empty at first, the rejected input after an error.
+    pub(crate) form: ReaderForm,
+    /// Why the submitted form was rejected.
+    pub(crate) error: Option<&'static str>,
+    pub(crate) max_label_chars: usize,
+}
+
+/// Form for changing or deleting an existing reader.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/configure.html")]
+pub struct ConfigureReaderPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    /// The reader as currently stored.
+    pub(crate) reader: Reader,
+    /// Players to choose from, sorted by name.
+    pub(crate) players: Vec<Player>,
+    /// Lyrion could not be queried; `players` is empty and the player can't be changed.
+    pub(crate) lyrion_unavailable: bool,
+    /// Values to prefill: the stored ones at first, the rejected input after an error.
+    pub(crate) form: ReaderForm,
+    /// Why the submitted form was rejected.
+    pub(crate) error: Option<&'static str>,
+    pub(crate) max_label_chars: usize,
+}
+
+impl ConfigureReaderPage {
+    /// Whether the selected player is among `players`. If not (Lyrion is
+    /// unreachable or forgot the player), it needs an option of its own.
+    fn selected_player_listed(&self) -> bool {
+        self.players
+            .iter()
+            .any(|player| player.id.as_str() == self.form.player_id)
+    }
+}
+
+/// Confirmation after adding a reader; the only place its token is ever shown.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/created.html")]
+pub struct ReaderCreatedPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    pub(crate) label: String,
+    pub(crate) token: ReaderToken,
+}
+
+/// htmx partial: a single reader card, swappable via `#reader-{id}`.
+#[derive(Template, WebTemplate)]
+#[template(path = "reader/_reader.html")]
+pub struct ReaderPartial {
+    pub reader: ReaderView,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render(state: ReaderState) -> String {
+        ReaderPartial {
+            reader: ReaderView {
+                id: "AB12".into(),
+                name: "Kitchen".into(),
+                state,
+            },
+        }
+        .render()
+        .unwrap()
+    }
+
+    #[test]
+    fn offline() {
+        let html = render(ReaderState::Offline {
+            last_seen: Some("2 min ago".into()),
+        });
+        assert!(html.contains("border-error border-dashed"));
+        assert!(html.contains("status-error"));
+        assert!(html.contains("Offline"));
+        assert!(html.contains("Last seen 2 min ago"));
+        assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn offline_without_last_seen() {
+        let html = render(ReaderState::Offline { last_seen: None });
+        assert!(html.contains("Offline"));
+        assert!(html.contains("Not connected"));
+        assert!(!html.contains("Last seen"));
+    }
+
+    #[test]
+    fn idle() {
+        let html = render(ReaderState::Idle);
+        assert!(html.contains("border-primary/30"));
+        assert!(html.contains("status-neutral"));
+        assert!(html.contains("Waiting for a card…"));
+        assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn active_with_image() {
+        let html = render(ReaderState::Active {
+            title: "Abbey Road".into(),
+            subtitle: "The Beatles".into(),
+            image_url: Some("/covers/abbey.jpg".into()),
+        });
+        assert!(html.contains("status-success"));
+        assert!(html.contains("Abbey Road"));
+        assert!(html.contains("The Beatles"));
+        assert!(html.contains(r#"<img src="/covers/abbey.jpg""#));
+    }
+
+    #[test]
+    fn active_without_image_shows_placeholder() {
+        let html = render(ReaderState::Active {
+            title: "Abbey Road".into(),
+            subtitle: "The Beatles".into(),
+            image_url: None,
+        });
+        assert!(!html.contains("<img"));
+        assert!(html.contains("border-dashed"));
+    }
+
+    #[test]
+    fn new_card() {
+        let html = render(ReaderState::NewCard {
+            uid: "04:E1:9C:77".into(),
+        });
+        assert!(html.contains("border-secondary"));
+        assert!(html.contains("status-warning"));
+        assert!(html.contains("New card detected"));
+        assert!(html.contains("UID 04:E1:9C:77"));
+    }
+
+    #[test]
+    fn id_and_configure_link() {
+        let html = render(ReaderState::Idle);
+        assert!(html.contains(r#"id="reader-AB12""#));
+        assert!(html.contains(r#"href="/readers/AB12""#));
+    }
+
+    #[test]
+    fn escapes_user_text() {
+        let html = render(ReaderState::Active {
+            title: "<script>".into(),
+            subtitle: "a & b".into(),
+            image_url: None,
+        });
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("a & b"));
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM reader WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5345edf6e4c3223ba4f7e5c16e75b19a8ec45d8bf98fadafa411d7cf4d54a617"
+}

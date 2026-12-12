@@ -71,7 +71,7 @@ src/
   telemetry.rs   tracing setup (pretty / json)
   db.rs          SQLite pool + embedded migrations
   server.rs      Application (bind, state, HttpServer)
-  lyrion.rs      Lyrion backend (stub)
+  lyrion.rs      Lyrion JSON-RPC client (playback still a stub)
   web/           routes, handlers, embedded static assets
 templates/       askama templates (base, pages, htmx partials)
 assets/          Tailwind/daisyUI CSS entry point

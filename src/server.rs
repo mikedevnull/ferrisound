@@ -5,13 +5,12 @@ use actix_web_livereload::LiveReload;
 use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
-use crate::{config::Settings, db, lyrion::LyrionClient, web};
+use crate::{config::Settings, db, lyrion::LyrionClient, reader::Readers, routes};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
-    pub lyrion: LyrionClient,
 }
 
 /// A bound, not-yet-running server. Bind to port 0 to get a random free port (tests).
@@ -36,10 +35,9 @@ fn hot_reload_enabled(settings: &Settings) -> bool {
 impl Application {
     pub async fn build(settings: Settings) -> anyhow::Result<Self> {
         let pool = db::connect(&settings.database).await?;
-        let state = AppState {
-            db: pool,
-            lyrion: LyrionClient::new(&settings.lyrion),
-        };
+        let readers = Data::new(Readers::new(pool.clone()));
+        let state = AppState { db: pool };
+        let lyrion = Data::new(LyrionClient::new(&settings.lyrion)?);
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
         let address = listener.local_addr()?;
@@ -54,7 +52,9 @@ impl Application {
                 .wrap(Condition::new(hot_reload, livereload.clone()))
                 .wrap(TracingLogger::default())
                 .app_data(data.clone())
-                .configure(web::routes)
+                .app_data(lyrion.clone())
+                .app_data(readers.clone())
+                .configure(routes::init_routes)
         })
         .listen(listener)?
         .run();
