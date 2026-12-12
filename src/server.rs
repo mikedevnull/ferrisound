@@ -5,13 +5,7 @@ use actix_web_livereload::LiveReload;
 use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
-use crate::{
-    config::Settings,
-    db,
-    lyrion::LyrionClient,
-    reader::{ReaderService, SqliteReaderRepository},
-    routes,
-};
+use crate::{config::Settings, db, lyrion::LyrionClient, reader::Readers, routes};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -41,9 +35,7 @@ fn hot_reload_enabled(settings: &Settings) -> bool {
 impl Application {
     pub async fn build(settings: Settings) -> anyhow::Result<Self> {
         let pool = db::connect(&settings.database).await?;
-        let readers = Data::new(ReaderService::new(SqliteReaderRepository::new(
-            pool.clone(),
-        )));
+        let readers = Data::new(Readers::new(pool.clone()));
         let state = AppState { db: pool };
         let lyrion = Data::new(LyrionClient::new(&settings.lyrion)?);
 

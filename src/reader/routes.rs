@@ -9,8 +9,7 @@ use actix_web::{
 use serde::Deserialize;
 
 use super::{
-    repository::{ReaderId, ReaderRepository, SqliteReaderRepository},
-    service::ReaderService,
+    store::{ReaderId, Readers},
     templates::{NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial, ReaderView},
 };
 use crate::{
@@ -48,9 +47,7 @@ impl NewReaderForm {
 }
 
 /// All readers. Also served as the site's start page.
-pub async fn index<R: ReaderRepository>(
-    readers: Data<ReaderService<R>>,
-) -> Result<ReaderIndexPage, WebError> {
+pub async fn index(readers: Data<Readers>) -> Result<ReaderIndexPage, WebError> {
     let readers = readers.list().await?;
     Ok(ReaderIndexPage {
         version: env!("CARGO_PKG_VERSION"),
@@ -92,9 +89,9 @@ async fn new_reader_page<L: LyrionApi>(
 
 /// Add a reader and show its token, which can't be retrieved afterwards.
 /// Invalid input gets the form back, prefilled and with an error message.
-async fn create_reader<L: LyrionApi, R: ReaderRepository>(
+async fn create_reader<L: LyrionApi>(
     form: Form<NewReaderForm>,
-    readers: Data<ReaderService<R>>,
+    readers: Data<Readers>,
     lyrion: Data<L>,
 ) -> Result<
     Either<CustomizeResponder<ReaderCreatedPage>, CustomizeResponder<NewReaderPage>>,
@@ -127,10 +124,7 @@ async fn create_reader<L: LyrionApi, R: ReaderRepository>(
 }
 
 /// htmx partial: a single reader card, for swapping into `#reader-{id}`.
-async fn reader<R: ReaderRepository>(
-    id: Path<String>,
-    readers: Data<ReaderService<R>>,
-) -> Result<ReaderPartial, WebError> {
+async fn reader(id: Path<String>, readers: Data<Readers>) -> Result<ReaderPartial, WebError> {
     // A malformed id can't belong to any reader.
     let id: ReaderId = id.parse().map_err(|_| WebError::NotFound)?;
     let reader = readers.get(id).await?.ok_or(WebError::NotFound)?;
@@ -143,14 +137,11 @@ async fn reader<R: ReaderRepository>(
 pub fn init_routes(config: &mut ServiceConfig) {
     config.service(
         web::scope("/readers")
-            .route("/", web::get().to(index::<SqliteReaderRepository>))
-            .route(
-                "/",
-                web::post().to(create_reader::<LyrionClient, SqliteReaderRepository>),
-            )
+            .route("/", web::get().to(index))
+            .route("/", web::post().to(create_reader::<LyrionClient>))
             // Before `/{id}`, which would match it too.
             .route("/new", web::get().to(new_reader::<LyrionClient>))
-            .route("/{id}", web::get().to(reader::<SqliteReaderRepository>)),
+            .route("/{id}", web::get().to(reader)),
     );
 }
 

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use askama::Template;
 use askama_web::WebTemplate;
 
-use super::{repository::Reader, routes::NewReaderForm, token::ReaderToken};
+use super::{routes::NewReaderForm, store::Reader, token::ReaderToken};
 use crate::{lyrion::Player, routes::Page};
 
 /// A card reader as shown in the UI.

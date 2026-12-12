@@ -1,10 +1,8 @@
-mod repository;
 mod routes;
-mod service;
+mod store;
 mod templates;
 mod token;
 
-pub use repository::{Reader, ReaderId, ReaderRepository, SqliteReaderRepository};
 pub use routes::{index, init_routes};
-pub use service::ReaderService;
+pub use store::{Reader, ReaderId, Readers};
 pub use token::{ReaderToken, TokenHash};
