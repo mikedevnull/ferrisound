@@ -21,6 +21,7 @@ use super::{
 use crate::{
     cards::Cards,
     error::WebError,
+    i18n::I18n,
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     routes::Page,
 };
@@ -103,6 +104,7 @@ async fn reader_view(
 
 /// All readers. Also served as the site's start page.
 pub async fn index(
+    i18n: I18n,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
     cards: Data<Cards>,
@@ -115,14 +117,15 @@ pub async fn index(
     Ok(ReaderIndexPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         readers: views,
     })
 }
 
 /// Form for adding a reader. Still renders if Lyrion is unreachable, with
 /// a notice instead of the player list.
-async fn new_reader<L: LyrionApi>(lyrion: Data<L>) -> NewReaderPage {
-    new_reader_page(lyrion.get_ref(), ReaderForm::default(), None).await
+async fn new_reader<L: LyrionApi>(i18n: I18n, lyrion: Data<L>) -> NewReaderPage {
+    new_reader_page(i18n, lyrion.get_ref(), ReaderForm::default(), None).await
 }
 
 /// Lyrion's players sorted by name, or `None` if it can't be queried.
@@ -134,6 +137,7 @@ async fn sorted_players<L: LyrionApi>(lyrion: &L) -> Option<Vec<Player>> {
 }
 
 async fn new_reader_page<L: LyrionApi>(
+    i18n: I18n,
     lyrion: &L,
     form: ReaderForm,
     error: Option<&'static str>,
@@ -142,6 +146,7 @@ async fn new_reader_page<L: LyrionApi>(
     NewReaderPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         lyrion_unavailable: players.is_none(),
         players: players.unwrap_or_default(),
         form,
@@ -153,6 +158,7 @@ async fn new_reader_page<L: LyrionApi>(
 /// Add a reader and show its token, which can't be retrieved afterwards.
 /// Invalid input gets the form back, prefilled and with an error message.
 async fn create_reader<L: LyrionApi>(
+    i18n: I18n,
     form: Form<ReaderForm>,
     readers: Data<Readers>,
     lyrion: Data<L>,
@@ -164,7 +170,7 @@ async fn create_reader<L: LyrionApi>(
     let (label, player_id) = match form.validate() {
         Ok(valid) => valid,
         Err(error) => {
-            let page = new_reader_page(lyrion.get_ref(), form, Some(error)).await;
+            let page = new_reader_page(i18n, lyrion.get_ref(), form, Some(error)).await;
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -175,6 +181,7 @@ async fn create_reader<L: LyrionApi>(
     let page = ReaderCreatedPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         label: reader.label,
         token,
     };
@@ -197,6 +204,7 @@ async fn find_reader(readers: &Readers, id: &str) -> Result<Reader, WebError> {
 
 /// Form for renaming a reader, changing its player, or deleting it.
 async fn configure_reader<L: LyrionApi>(
+    i18n: I18n,
     id: Path<String>,
     readers: Data<Readers>,
     lyrion: Data<L>,
@@ -206,10 +214,11 @@ async fn configure_reader<L: LyrionApi>(
         label: reader.label.clone(),
         player_id: reader.player_id.to_string(),
     };
-    Ok(configure_reader_page(lyrion.get_ref(), reader, form, None).await)
+    Ok(configure_reader_page(i18n, lyrion.get_ref(), reader, form, None).await)
 }
 
 async fn configure_reader_page<L: LyrionApi>(
+    i18n: I18n,
     lyrion: &L,
     reader: Reader,
     mut form: ReaderForm,
@@ -223,6 +232,7 @@ async fn configure_reader_page<L: LyrionApi>(
     ConfigureReaderPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         reader,
         lyrion_unavailable: players.is_none(),
         players: players.unwrap_or_default(),
@@ -235,6 +245,7 @@ async fn configure_reader_page<L: LyrionApi>(
 /// Save a reader's name and player, then go back to the list. The player is
 /// kept if none was submitted, which is the case while Lyrion is unreachable.
 async fn update_reader<L: LyrionApi>(
+    i18n: I18n,
     id: Path<String>,
     form: Form<ReaderForm>,
     readers: Data<Readers>,
@@ -245,7 +256,8 @@ async fn update_reader<L: LyrionApi>(
     let label = match form.validate_label() {
         Ok(label) => label,
         Err(error) => {
-            let page = configure_reader_page(lyrion.get_ref(), reader, form, Some(error)).await;
+            let page =
+                configure_reader_page(i18n, lyrion.get_ref(), reader, form, Some(error)).await;
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -330,7 +342,10 @@ mod tests {
     }
 
     async fn render(lyrion: MockLyrionApi) -> String {
-        new_reader(Data::new(lyrion)).await.render().unwrap()
+        new_reader(I18n::default(), Data::new(lyrion))
+            .await
+            .render()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -367,7 +382,7 @@ mod tests {
             player_id: "bb:bb".into(),
         };
 
-        let html = new_reader_page(&lyrion, form, Some("Nope."))
+        let html = new_reader_page(I18n::default(), &lyrion, form, Some("Nope."))
             .await
             .render()
             .unwrap();
@@ -442,7 +457,7 @@ mod tests {
             label: "New name".into(),
             player_id: submitted_player_id.into(),
         };
-        configure_reader_page(&lyrion, reader, form, None)
+        configure_reader_page(I18n::default(), &lyrion, reader, form, None)
             .await
             .render()
             .unwrap()

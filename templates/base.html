@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ i18n.code() }}">
 
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}ferrisound{% endblock %}</title>
-  <meta name="description" content="Tap a tag. Hear your music." />
+  <meta name="description" content="{{ i18n.t("tagline") }}" />
 
   <!-- Favicons and app icons -->
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -20,7 +20,7 @@
 
   <!-- Social sharing -->
   <meta property="og:title" content="Ferrisound" />
-  <meta property="og:description" content="Tap a tag. Hear your music." />
+  <meta property="og:description" content="{{ i18n.t("tagline") }}" />
   <meta property="og:image" content="/og-image-1200x630.png" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -41,12 +41,30 @@
       <ul class="menu menu-horizontal px-1">
         <li>
           <a href="/readers/" {% if current_page==Page::Reader %}class="menu-active" aria-current="page" {% endif
-            %}>Readers</a>
+            %}>{{ i18n.t("nav-readers") }}</a>
         </li>
         <li>
-          <a href="/cards/" {% if current_page==Page::Cards %}class="menu-active" aria-current="page" {% endif %}>Cards</a>
+          <a href="/cards/" {% if current_page==Page::Cards %}class="menu-active" aria-current="page" {% endif %}>{{ i18n.t("nav-cards") }}</a>
         </li>
       </ul>
+      <details class="dropdown dropdown-end ml-2">
+        <summary class="btn btn-sm btn-ghost uppercase" aria-label="{{ i18n.t("nav-language") }}">
+          {{ i18n.code() }}
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4 opacity-60" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" />
+          </svg>
+        </summary>
+        <form method="post" action="/language" class="dropdown-content z-10 mt-1">
+          <ul class="menu bg-base-100 rounded-box shadow-sm w-40">
+            {% for (code, name, current) in i18n.languages() %}
+            <li>
+              <button name="lang" value="{{ code }}" lang="{{ code }}"
+                {% if current %}class="menu-active" aria-current="true"{% endif %}>{{ name }}</button>
+            </li>
+            {% endfor %}
+          </ul>
+        </form>
+      </details>
     </div>
   </header>
   <main class="container mx-auto max-w-4xl flex-1 p-4 bg-base-100 shadow">

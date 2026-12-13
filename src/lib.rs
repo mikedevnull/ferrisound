@@ -8,6 +8,7 @@ pub mod cards;
 pub mod config;
 pub mod db;
 mod error;
+mod i18n;
 pub mod lyrion;
 pub mod reader;
 mod routes;
