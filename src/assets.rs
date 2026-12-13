@@ -22,7 +22,7 @@ pub fn scope() -> Scope {
 /// Embeds a file from `assets/public/` and serves it at `/<name>`.
 macro_rules! public_files {
     ($($name:literal => $content_type:literal),* $(,)?) => {
-        /// Favicons, app icons, web manifest etc. from `assets/public/`, served at the
+        /// Favicons, app icons, web manifest, card placeholders etc. from `assets/public/`, served at the
         /// site root where browsers and crawlers expect them.
         pub fn public(cfg: &mut web::ServiceConfig) {
             $(
@@ -53,6 +53,8 @@ public_files! {
     "ferrisound-logo.svg" => "image/svg+xml",
     "safari-pinned-tab.svg" => "image/svg+xml",
     "site.webmanifest" => "application/manifest+json",
+    "card-placeholder-1.webp" => "image/webp",
+    "card-placeholder-2.webp" => "image/webp",
 }
 
 /// Serves an embedded file. URLs aren't versioned, so instead of a fixed max-age

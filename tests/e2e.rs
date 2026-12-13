@@ -66,7 +66,7 @@ async fn navbar_navigation_with_scripts_loaded() -> Result<(), Box<dyn std::erro
     assert!(htmx_loaded, "htmx did not load");
 
     // Every navbar entry leads to a page that marks itself as current.
-    for (label, path) in [("Tags", "/tags/"), ("Readers", "/readers/")] {
+    for (label, path) in [("Cards", "/cards/"), ("Readers", "/readers/")] {
         page.locator(format!("header a[href='{path}']"))
             .click(None)
             .await?;

@@ -1,23 +1,28 @@
-use actix_web::web::{self, ServiceConfig};
+use actix_web::web::{self, Data, ServiceConfig};
 use askama::Template;
 use askama_web::WebTemplate;
 
-use crate::routes::Page;
+use super::{CardSummary, Cards};
+use crate::{error::WebError, routes::Page};
 
+/// All cards as a grid.
 #[derive(Template, WebTemplate)]
-#[template(path = "tags/index.html")]
-pub struct TagsPage {
+#[template(path = "cards/index.html")]
+pub struct CardsPage {
     version: &'static str,
     current_page: Page,
+    /// Sorted by title.
+    cards: Vec<CardSummary>,
 }
 
-pub async fn index() -> TagsPage {
-    TagsPage {
+async fn index(cards: Data<Cards>) -> Result<CardsPage, WebError> {
+    Ok(CardsPage {
         version: env!("CARGO_PKG_VERSION"),
-        current_page: Page::Tag,
-    }
+        current_page: Page::Cards,
+        cards: cards.list().await?,
+    })
 }
 
 pub fn init_routes(config: &mut ServiceConfig) {
-    config.route("/tags/", web::get().to(index));
+    config.service(web::scope("/cards").route("/", web::get().to(index)));
 }

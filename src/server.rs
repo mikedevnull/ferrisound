@@ -24,6 +24,7 @@ pub struct AppState {
 pub struct Application {
     address: std::net::SocketAddr,
     server: Server,
+    db: SqlitePool,
 }
 
 /// Live reload is a dev convenience: it needs a debug build *and* `dev.hot_reload`.
@@ -46,7 +47,7 @@ impl Application {
         let cards = Data::new(Cards::new(pool.clone()));
         // One instance for all workers, so they share what readers report.
         let live = Data::new(LiveReaders::new());
-        let state = AppState { db: pool };
+        let state = AppState { db: pool.clone() };
         let lyrion = Data::new(LyrionClient::new(&settings.lyrion)?);
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
@@ -71,7 +72,11 @@ impl Application {
         .listen(listener)?
         .run();
 
-        Ok(Self { address, server })
+        Ok(Self {
+            address,
+            server,
+            db: pool,
+        })
     }
 
     pub fn address(&self) -> std::net::SocketAddr {
@@ -80,6 +85,11 @@ impl Application {
 
     pub fn port(&self) -> u16 {
         self.address.port()
+    }
+
+    /// The app's database, e.g. for tests to set up data.
+    pub fn db(&self) -> &SqlitePool {
+        &self.db
     }
 
     pub async fn run(self) -> std::io::Result<()> {

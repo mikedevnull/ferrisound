@@ -26,7 +26,7 @@ async fn index_renders() {
 }
 
 #[tokio::test]
-async fn reader_and_tags_pages_render() {
+async fn readers_page_renders() {
     let app = common::spawn_app().await;
     let body = reqwest::get(format!("{}/readers/", app.base_url))
         .await
@@ -35,12 +35,6 @@ async fn reader_and_tags_pages_render() {
         .await
         .unwrap();
     assert!(body.contains("No readers registered yet."));
-
-    let res = reqwest::get(format!("{}/tags/", app.base_url))
-        .await
-        .unwrap();
-    assert!(res.status().is_success());
-    assert!(res.text().await.unwrap().contains("Tags"));
 }
 
 #[tokio::test]
@@ -79,6 +73,8 @@ async fn brand_assets_are_served() {
         ("/ferrisound-icon.svg", "image/svg+xml"),
         ("/site.webmanifest", "application/manifest+json"),
         ("/og-image-1200x630.png", "image/png"),
+        ("/card-placeholder-1.webp", "image/webp"),
+        ("/card-placeholder-2.webp", "image/webp"),
     ] {
         let res = reqwest::get(format!("{}{path}", app.base_url))
             .await
@@ -337,4 +333,43 @@ async fn invalid_reports_are_rejected() {
     assert!(res.status().is_client_error(), "{}", res.status());
 
     assert!(status(&app, &id).await.contains("Not connected"));
+}
+
+// ---- cards -----------------------------------------------------------------------
+
+#[tokio::test]
+async fn cards_page_without_cards_invites_to_create_one() {
+    let app = common::spawn_app().await;
+    let res = get(&app, "/cards/").await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains("No cards yet."), "{body}");
+    assert!(body.contains(r#"href="/cards/new""#));
+}
+
+#[tokio::test]
+async fn cards_page_lists_cards_sorted_by_title() {
+    let app = common::spawn_app().await;
+    let bedtime = app.create_card("bedtime Story 3", Some("Side B")).await;
+    let morning = app.create_card("Morning Mix", None).await;
+    app.create_card("Animal Songs", None).await;
+    app.cards
+        .link(bedtime, &"04E1".parse().unwrap())
+        .await
+        .unwrap();
+
+    let body = get(&app, "/cards/").await.text().await.unwrap();
+
+    assert!(!body.contains("No cards yet."));
+    let pos = |s: &str| {
+        body.find(s)
+            .unwrap_or_else(|| panic!("{s} missing: {body}"))
+    };
+    assert!(pos("Animal Songs") < pos("bedtime Story 3"));
+    assert!(pos("bedtime Story 3") < pos("Morning Mix"));
+    assert!(body.contains("Side B"));
+    assert!(body.contains(">1 tag<"), "{body}");
+    assert!(body.contains(">0 tags<"), "{body}");
+    assert!(body.contains(&format!(r#"href="/cards/{morning}""#)));
+    assert!(body.contains(r#"src="/card-placeholder-"#));
 }

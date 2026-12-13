@@ -11,7 +11,7 @@ use crate::{assets, cards, error::WebError, reader, server::AppState};
 #[derive(PartialEq)]
 pub enum Page {
     Reader,
-    Tag,
+    Cards,
 }
 
 pub async fn healthz(state: Data<AppState>) -> Result<HttpResponse, WebError> {

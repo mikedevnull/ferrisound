@@ -55,7 +55,10 @@ pub enum ReaderState {
     Active {
         title: String,
         subtitle: String,
-        image_url: Option<String>,
+        /// The card's image or its placeholder.
+        image_url: String,
+        /// The tag on the reader.
+        uid: String,
     },
     /// A tag that isn't linked to any card is on the reader.
     UnknownTag { uid: String },
@@ -101,10 +104,18 @@ impl ReaderState {
         }
     }
 
-    /// Card image; `None` renders the placeholder.
+    /// Card image; `None` renders an empty slot.
     pub fn image_url(&self) -> Option<&str> {
         match self {
-            Self::Active { image_url, .. } => image_url.as_deref(),
+            Self::Active { image_url, .. } => Some(image_url),
+            _ => None,
+        }
+    }
+
+    /// The UID of the linked tag on the reader, shown under the card title.
+    pub fn active_uid(&self) -> Option<&str> {
+        match self {
+            Self::Active { uid, .. } => Some(uid),
             _ => None,
         }
     }
@@ -227,28 +238,24 @@ mod tests {
         assert!(!html.contains("<img"));
     }
 
-    #[test]
-    fn active_with_image() {
-        let html = render(ReaderState::Active {
+    fn active(image_url: &str) -> ReaderState {
+        ReaderState::Active {
             title: "Morning Mix".into(),
             subtitle: "Side A".into(),
-            image_url: Some("/covers/mix.jpg".into()),
-        });
-        assert!(html.contains("status-success"));
-        assert!(html.contains("Morning Mix"));
-        assert!(html.contains("Side A"));
-        assert!(html.contains(r#"<img src="/covers/mix.jpg""#));
+            image_url: image_url.into(),
+            uid: "04E19C77".into(),
+        }
     }
 
     #[test]
-    fn active_without_image_shows_placeholder() {
-        let html = render(ReaderState::Active {
-            title: "Morning Mix".into(),
-            subtitle: "Side A".into(),
-            image_url: None,
-        });
-        assert!(!html.contains("<img"));
-        assert!(html.contains("border-dashed"));
+    fn active_shows_card_and_uid() {
+        let html = render(active("/covers/mix.jpg"));
+        assert!(html.contains("status-success"));
+        assert!(html.contains("Morning Mix"));
+        assert!(html.contains("Side A"));
+        assert!(html.contains("04E19C77"));
+        assert!(html.contains(r#"<img src="/covers/mix.jpg""#));
+        assert!(!html.contains("border-dashed"));
     }
 
     #[test]
@@ -293,7 +300,8 @@ mod tests {
         let html = render(ReaderState::Active {
             title: "<script>".into(),
             subtitle: "a & b".into(),
-            image_url: None,
+            image_url: "/card-placeholder-1.webp".into(),
+            uid: "04".into(),
         });
         assert!(!html.contains("<script>"));
         assert!(!html.contains("a & b"));

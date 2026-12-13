@@ -10,13 +10,16 @@
       {% else %}
       <div
         class="size-full rounded-box border border-dashed border-base-content/30 flex items-center justify-center opacity-50 text-xs">
-        card</div>
+        tag</div>
       {% endif %}
     </div>
     <div class="min-w-0 grow">
       <div class="flex items-center gap-2 text-xs uppercase tracking-wide opacity-60"><span
           class="status {{ reader.state.status_class() }}"></span><span class="truncate">{{ reader.name }}</span></div>
       <p class="text-sm md:text-base font-medium truncate md:mt-0.5">{{ reader.state.title() }}</p>
+      {% if let Some(uid) = reader.state.active_uid() %}
+      <p class="text-[0.65rem] leading-tight font-mono opacity-50 truncate">{{ uid }}</p>
+      {% endif %}
       <p class="text-xs md:text-sm opacity-60 truncate">{{ reader.state.subtitle() }}</p>
     </div>
     <div class="tooltip" data-tip="Configure">

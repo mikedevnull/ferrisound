@@ -80,9 +80,10 @@ async fn reader_state(
     };
     Ok(match cards.find_by_uid(&uid).await? {
         Some(card) => ReaderState::Active {
+            image_url: card.image().to_owned(),
             title: card.title,
             subtitle: card.subtitle.unwrap_or_default(),
-            image_url: card.image_url,
+            uid: uid.to_string(),
         },
         None => ReaderState::UnknownTag {
             uid: uid.to_string(),
@@ -491,8 +492,9 @@ mod tests {
         assert!(matches!(state(live(None, 0)).await, ReaderState::Idle));
         assert!(matches!(
             state(live(Some("04E1"), 10)).await,
-            ReaderState::Active { title, subtitle, image_url: None }
-                if title == "Morning Mix" && subtitle == "Side A"
+            ReaderState::Active { title, subtitle, image_url, uid }
+                if title == "Morning Mix" && subtitle == "Side A" && uid == "04E1"
+                    && image_url.starts_with("/card-placeholder-")
         ));
         assert!(matches!(
             state(live(Some("FF"), 10)).await,
