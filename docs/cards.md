@@ -3,8 +3,8 @@
 How ferrisound connects RFID tags with music. Read this before you change
 anything about cards, tags or what a reader shows.
 
-> **Status:** Implemented: cards, playlist picker, linking tags. Starting
-> playback when a tag is put on a reader is not implemented yet.
+> **Status:** Implemented: cards, playlist picker, linking tags, and playing,
+> pausing and resuming cards as their tags come and go.
 
 ## Words
 
@@ -108,12 +108,36 @@ A reader's status shows the card of the tag on it: the card title with the UID
 in small text underneath. For an unknown tag it shows *"Unknown tag 04E1…"* and
 [Create card].
 
+## Playing
+
+Each reader plays on the Lyrion player configured for it.
+
+| Event | What happens |
+|---|---|
+| A linked tag is put on | Its card plays from the start |
+| The tag is taken off | The player pauses |
+| A tag of the same card is put back | The player resumes, if it is still paused. If it is still playing, nothing happens. If it has stopped, the card plays from the start |
+| The tag is replaced by another linked tag | The new card plays (or resumes, if it is the same card) |
+| The tag is replaced by an unknown tag | Same as taking it off |
+
+ferrisound remembers, for each reader, which tag and card it started last.
+Only that tag pauses the player when it is taken off: music started from the
+Lyrion app is never touched. This is kept in memory only, so after a server
+restart the next tag plays its card from the start.
+
+Lyrion is called in the background, one command after another. A reader gets
+its answer right away, also when Lyrion is slow or offline. Failures are only
+logged.
+
 ## Behaviour worth knowing
 
-- An unknown tag never plays anything.
+- An unknown tag never plays or pauses anything.
+- Resuming only checks that the player is paused. If someone played and paused
+  something else on it in between, putting the tag back resumes that.
 - There is no setup mode. If you put a linked tag on a reader to relink it, it
   plays its current card as usual.
-- Cards keep working while Lyrion is offline. Only the picker needs Lyrion.
+- Managing cards keeps working while Lyrion is offline. Only the picker and
+  playing need Lyrion.
 
 ## Later
 
