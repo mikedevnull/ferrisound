@@ -16,6 +16,8 @@ pub struct CardsPage {
     /// Sorted by title.
     pub(crate) cards: Vec<CardSummary>,
     pub(crate) unknown_tags: Vec<TagOnReader>,
+    /// What just happened, e.g. "Card deleted."
+    pub(crate) notice: Option<String>,
 }
 
 /// htmx partial: the unknown tags on readers right now, offered for new cards.
@@ -135,6 +137,8 @@ pub struct CardPage {
     pub(crate) placeholder: &'static str,
     pub(crate) tags: CardTags,
     pub(crate) max_title_chars: usize,
+    /// What just happened, e.g. "Changes saved."
+    pub(crate) notice: Option<String>,
 }
 
 impl CardPage {
@@ -197,6 +201,9 @@ impl CardTags {
 #[template(path = "cards/tags.html")]
 pub struct CardTagsPartial {
     pub tags: CardTags,
+    /// What the request just did, e.g. "Tag 04E1 linked." Replaces the page's
+    /// notice; polling leaves it alone.
+    pub notice: Option<String>,
 }
 
 #[cfg(test)]

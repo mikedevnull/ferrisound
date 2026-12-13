@@ -3,6 +3,7 @@
 
 mod card;
 mod form;
+mod notice;
 mod on_readers;
 mod routes;
 mod store;

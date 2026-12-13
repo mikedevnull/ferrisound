@@ -392,8 +392,9 @@ async fn post_form_no_redirect(app: &common::TestApp, path: &str, body: &str) ->
 fn created_card_id(res: &reqwest::Response) -> ferrisound::cards::CardId {
     assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
     let location = res.headers()["location"].to_str().unwrap();
-    location
-        .strip_prefix("/cards/")
+    let (path, query) = location.split_once('?').expect("says what happened");
+    assert_eq!(query, "done=created");
+    path.strip_prefix("/cards/")
         .expect("redirects to the card")
         .parse()
         .unwrap()
@@ -416,12 +417,13 @@ async fn creating_a_card_without_a_tag() {
     assert_eq!(card.playback_ref.as_str(), "playlist_id:7");
     assert!(app.cards.tags(id).await.unwrap().is_empty());
 
-    let body = get(&app, &format!("/cards/{id}"))
+    let body = get(&app, &format!("/cards/{id}?done=created"))
         .await
         .text()
         .await
         .unwrap();
     assert!(body.contains("Morning Mix"), "{body}");
+    assert!(body.contains(">Card created.<"), "{body}");
 }
 
 #[tokio::test]
@@ -436,12 +438,15 @@ async fn creating_a_card_links_the_tag() {
     let id = created_card_id(&res);
 
     assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
-    let body = get(&app, &format!("/cards/{id}"))
+    let body = get(&app, &format!("/cards/{id}?done=created"))
         .await
         .text()
         .await
         .unwrap();
-    assert!(body.contains("04E1"), "{body}");
+    assert!(
+        body.contains("Card created. Tag 04E1 is linked to it."),
+        "{body}"
+    );
 }
 
 #[tokio::test]
@@ -561,7 +566,10 @@ async fn editing_a_card() {
     )
     .await;
     assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
-    assert_eq!(res.headers()["location"], path.as_str());
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("{path}?done=saved"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(body.contains("Changes saved."), "{body}");
 
     let card = app.cards.get(id).await.unwrap().unwrap();
     assert_eq!(card.title, "Evening Mix");
@@ -615,7 +623,13 @@ async fn changing_the_playlist_overwrites_the_details() {
     )
     .await;
     assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
-    assert_eq!(res.headers()["location"], format!("/cards/{id}").as_str());
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("/cards/{id}?done=playlist"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(
+        body.contains("The card now plays Bedtime Story 3"),
+        "{body}"
+    );
 
     let card = app.cards.get(id).await.unwrap().unwrap();
     assert_eq!(card.title, "Bedtime Story 3");
@@ -645,8 +659,14 @@ async fn deleting_a_card_unlinks_its_tags() {
             .await
             .unwrap();
         assert!(res.status().is_success());
-        assert_eq!(res.headers()["hx-redirect"], "/cards/");
+        assert_eq!(res.headers()["hx-redirect"], "/cards/?done=deleted");
     }
+    let body = get(&app, "/cards/?done=deleted")
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("Card deleted."), "{body}");
 
     assert_eq!(app.cards.get(id).await.unwrap(), None);
     let owner = app.cards.find_by_uid(&"04E1".parse().unwrap()).await;
@@ -717,6 +737,13 @@ async fn linking_a_tag_on_a_reader() {
         "{body}"
     );
     assert!(body.contains("Put a tag on a reader to link it."), "{body}");
+    assert!(
+        body.contains(r#"hx-swap-oob="innerHTML:#card-notice""#),
+        "{body}"
+    );
+    assert!(body.contains("Tag 04E1 linked."), "{body}");
+    // Polling leaves the notice alone.
+    assert!(!card_tags(&app, id).await.contains("hx-swap-oob"));
     assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
 
     // The reader now shows the card.
@@ -742,7 +769,11 @@ async fn moving_a_tag_from_another_card() {
     assert!(body.contains("on Kitchen"), "{body}");
     assert!(!body.contains("Move here"), "{body}");
 
-    assert!(link(&app, new, "04E1").await.status().is_success());
+    let body = link(&app, new, "04E1").await.text().await.unwrap();
+    assert!(
+        body.contains("Tag 04E1 moved here from Bedtime Story 3."),
+        "{body}"
+    );
 
     assert!(app.cards.tags(old).await.unwrap().is_empty());
     assert_eq!(
@@ -757,15 +788,18 @@ async fn unlinking_a_tag() {
     let id = app.create_card("Morning Mix", None).await;
     app.cards.link(id, &"04E1".parse().unwrap()).await.unwrap();
 
-    // Twice: the second time, it is already unlinked, which is just as good.
-    for _ in 0..2 {
+    // Twice: the second time, it is already unlinked, which is just as good,
+    // but there's nothing to report.
+    for unlinked in [true, false] {
         let res = reqwest::Client::new()
             .delete(format!("{}/cards/{id}/tags/04E1", app.base_url))
             .send()
             .await
             .unwrap();
         assert!(res.status().is_success());
-        assert!(res.text().await.unwrap().contains("No tags linked yet."));
+        let body = res.text().await.unwrap();
+        assert!(body.contains("No tags linked yet."));
+        assert_eq!(body.contains("Tag 04E1 unlinked."), unlinked, "{body}");
     }
     assert!(app.cards.tags(id).await.unwrap().is_empty());
 }
@@ -856,7 +890,10 @@ async fn linking_an_unknown_tag_to_an_existing_card() {
 
     let res = post_form_no_redirect(&app, "/cards/link/04E1", &format!("card_id={mix}")).await;
     assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
-    assert_eq!(res.headers()["location"], format!("/cards/{mix}").as_str());
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("/cards/{mix}?done=linked"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(body.contains("Tag linked to this card."), "{body}");
     assert_eq!(
         app.cards.tags(mix).await.unwrap(),
         ["04E1".parse().unwrap()]
@@ -882,4 +919,22 @@ async fn reader_with_an_unknown_tag_offers_to_create_a_card() {
 
     assert!(body.contains("Unknown tag"), "{body}");
     assert!(body.contains(r#"href="/cards/new?uid=04E1""#), "{body}");
+}
+
+#[tokio::test]
+async fn unknown_done_values_show_no_notice() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    for path in [
+        format!("/cards/{id}?done=nope"),
+        "/cards/?done=saved".into(),
+    ] {
+        let res = get(&app, &path).await;
+        assert!(res.status().is_success(), "{path}");
+        let body = res.text().await.unwrap();
+        assert!(
+            !body.contains(r#"role="status" class="alert"#),
+            "{path}: {body}"
+        );
+    }
 }

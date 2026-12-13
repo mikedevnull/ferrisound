@@ -259,7 +259,12 @@ async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
     expect_page(&page)
         .to_have_url_regex(r"/cards/[0-9a-f-]{36}$")
         .await?;
+    // The address loses `?done=`, so reloading doesn't repeat the message.
     let card_url = page.url();
+    let notice = page.locator("#card-notice");
+    expect(notice.clone())
+        .to_contain_text("Card created. Tag 04E1 is linked to it.")
+        .await?;
     let tags = page.locator("#card-tags");
     expect(tags.locator("[aria-label='Linked tags']"))
         .to_contain_text("04E1 on Kitchen")
@@ -278,7 +283,13 @@ async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
     expect(tags.clone())
         .to_contain_text("No tags linked yet.")
         .await?;
+    expect(notice.clone())
+        .to_contain_text("Tag 04E1 unlinked.")
+        .await?;
     tags.locator("button:text-is('Link')").click(None).await?;
+    expect(notice.clone())
+        .to_contain_text("Tag 04E1 linked.")
+        .await?;
     expect(tags.locator("[aria-label='Linked tags']"))
         .to_contain_text("04E1")
         .await?;
@@ -293,6 +304,7 @@ async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
     expect(page.locator("main"))
         .to_contain_text("No cards yet.")
         .await?;
+    expect(notice).to_contain_text("Card deleted.").await?;
     assert_eq!(
         *dialogs.lock().unwrap(),
         ["Delete this card? 1 linked tag will be unlinked."]

@@ -1,0 +1,11 @@
+{# Feedback after an action. Expects `notice: Option<String>` in scope.
+   Buttons in the tags section replace its content out of band. #}
+<div id="card-notice" aria-live="polite">
+  {% include "cards/_notice_alert.html" %}
+</div>
+<script>
+  // The message is for this visit only: don't repeat it on reload.
+  if (new URLSearchParams(location.search).has("done")) {
+    history.replaceState(null, "", location.pathname);
+  }
+</script>

@@ -1,1 +1,4 @@
 {% include "cards/_tags.html" %}
+{% if notice.is_some() %}
+<div hx-swap-oob="innerHTML:#card-notice">{% include "cards/_notice_alert.html" %}</div>
+{% endif %}

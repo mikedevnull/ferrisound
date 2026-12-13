@@ -11,6 +11,7 @@ use super::{
     Card, CardId, Cards, Pick, TagUid,
     card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
+    notice::{Done, DoneQuery},
     on_readers::{TagOnReader, tags_on_readers},
     templates::{
         CardPage, CardTags, CardTagsPartial, CardsPage, LinkTagPage, NewCardPage, PickTarget,
@@ -36,13 +37,19 @@ async fn unknown_tags(
 }
 
 async fn index(
+    query: Query<DoneQuery>,
     cards: Data<Cards>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
 ) -> Result<CardsPage, WebError> {
+    let notice = match query.done() {
+        Some(Done::Deleted) => Some("Card deleted. Its tags are unknown now.".into()),
+        _ => None,
+    };
     Ok(CardsPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        notice,
         unknown_tags: unknown_tags(&cards, &readers, &live).await?,
         cards: cards.list().await?,
     })
@@ -85,7 +92,7 @@ async fn link_tag_to_card(
     if !cards.link(id, &uid).await? {
         return Err(WebError::NotFound);
     }
-    Ok(Redirect::to(format!("/cards/{id}")).see_other())
+    Ok(Redirect::to(Done::Linked.url(&format!("/cards/{id}"))).see_other())
 }
 
 /// The optional `?uid=` of the create flow: the tag to link on save.
@@ -205,7 +212,7 @@ async fn create_card(
     };
     let id = cards.create(card, uid.as_ref()).await?;
     Ok(Either::Left(
-        Redirect::to(format!("/cards/{id}")).see_other(),
+        Redirect::to(Done::Created.url(&format!("/cards/{id}"))).see_other(),
     ))
 }
 
@@ -230,7 +237,13 @@ async fn card_tags(
     Ok(CardTags::new(card_id, linked, on_readers))
 }
 
-fn card_page(card: Card, form: CardForm, error: Option<&'static str>, tags: CardTags) -> CardPage {
+fn card_page(
+    card: Card,
+    form: CardForm,
+    error: Option<&'static str>,
+    tags: CardTags,
+    notice: Option<String>,
+) -> CardPage {
     CardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
@@ -240,12 +253,31 @@ fn card_page(card: Card, form: CardForm, error: Option<&'static str>, tags: Card
         error,
         tags,
         max_title_chars: MAX_TITLE_CHARS,
+        notice,
     }
+}
+
+/// The message for what just happened to a card.
+fn card_notice(done: Done, card: &Card, tags: &CardTags) -> Option<String> {
+    Some(match done {
+        Done::Created => match tags.linked.as_slice() {
+            [tag] => format!("Card created. Tag {} is linked to it.", tag.uid),
+            _ => "Card created.".into(),
+        },
+        Done::Saved => "Changes saved.".into(),
+        Done::PlaylistChanged => format!(
+            "Playlist changed. The card now plays {}, and took its title.",
+            card.title
+        ),
+        Done::Linked => "Tag linked to this card.".into(),
+        Done::Deleted => return None,
+    })
 }
 
 /// A card's page: edit it, change what it plays, delete it.
 async fn show_card(
     id: Path<String>,
+    query: Query<DoneQuery>,
     cards: Data<Cards>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
@@ -253,7 +285,10 @@ async fn show_card(
     let card = find_card(&cards, &id).await?;
     let form = CardForm::from_card(&card);
     let tags = card_tags(card.id, &cards, &readers, &live).await?;
-    Ok(card_page(card, form, None, tags))
+    let notice = query
+        .done()
+        .and_then(|done| card_notice(done, &card, &tags));
+    Ok(card_page(card, form, None, tags, notice))
 }
 
 /// Save a card's title, subtitle and image, then show it again. Invalid input
@@ -271,7 +306,7 @@ async fn update_card(
         Ok(details) => details,
         Err(error) => {
             let tags = card_tags(card.id, &cards, &readers, &live).await?;
-            let page = card_page(card, form, Some(error), tags);
+            let page = card_page(card, form, Some(error), tags, None);
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -285,7 +320,7 @@ async fn update_card(
         return Err(WebError::NotFound);
     }
     Ok(Either::Left(
-        Redirect::to(format!("/cards/{}", card.id)).see_other(),
+        Redirect::to(Done::Saved.url(&format!("/cards/{}", card.id))).see_other(),
     ))
 }
 
@@ -320,7 +355,7 @@ async fn update_playback(
     if !cards.update_playback(id, pick).await? {
         return Err(WebError::NotFound);
     }
-    Ok(Redirect::to(format!("/cards/{id}")).see_other())
+    Ok(Redirect::to(Done::PlaylistChanged.url(&format!("/cards/{id}"))).see_other())
 }
 
 /// Delete a card, then have htmx go to the list. Its tags become unknown.
@@ -329,7 +364,7 @@ async fn delete_card(id: Path<String>, cards: Data<Cards>) -> Result<HttpRespons
     cards.delete(parse_id(&id)?).await?;
     // Not a 303: htmx would follow it and swap the list into the button.
     Ok(HttpResponse::NoContent()
-        .insert_header(("HX-Redirect", "/cards/"))
+        .insert_header(("HX-Redirect", Done::Deleted.url("/cards/")))
         .finish())
 }
 
@@ -343,6 +378,7 @@ async fn show_card_tags(
     let card = find_card(&cards, &id).await?;
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
+        notice: None,
     })
 }
 
@@ -367,12 +403,19 @@ async fn link_tag(
 ) -> Result<CardTagsPartial, WebError> {
     let card = find_card(&cards, &id).await?;
     let uid = parse_uid(&form.uid)?;
+    let previous = cards.find_by_uid(&uid).await?;
     if !cards.link(card.id, &uid).await? {
         // Deleted meanwhile.
         return Err(WebError::NotFound);
     }
+    let notice = match previous {
+        None => format!("Tag {uid} linked."),
+        Some(previous) if previous.id == card.id => format!("Tag {uid} is already linked."),
+        Some(previous) => format!("Tag {uid} moved here from {}.", previous.title),
+    };
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
+        notice: Some(notice),
     })
 }
 
@@ -387,9 +430,10 @@ async fn unlink_tag(
     let (id, uid) = path.into_inner();
     let card = find_card(&cards, &id).await?;
     let uid = parse_uid(&uid)?;
-    cards.unlink(card.id, &uid).await?;
+    let unlinked = cards.unlink(card.id, &uid).await?;
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
+        notice: unlinked.then(|| format!("Tag {uid} unlinked. It is unknown now.")),
     })
 }
 
@@ -546,7 +590,7 @@ mod tests {
             let card = cards.get(id).await.unwrap().unwrap();
             let form = CardForm::from_card(&card);
             let tags = CardTags::new(id, cards.tags(id).await.unwrap(), vec![]);
-            let html = card_page(card, form, None, tags).render().unwrap();
+            let html = card_page(card, form, None, tags, None).render().unwrap();
             let (_, rest) = html.split_once("hx-confirm=\"").unwrap();
             rest.split_once('"').unwrap().0.to_owned()
         };
