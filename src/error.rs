@@ -6,6 +6,9 @@ pub enum WebError {
     Database(#[from] sqlx::Error),
     #[error("not found")]
     NotFound,
+    /// The request is malformed, e.g. an invalid tag UID in the URL.
+    #[error("bad request: {0}")]
+    BadRequest(&'static str),
 }
 
 impl ResponseError for WebError {
@@ -13,6 +16,7 @@ impl ResponseError for WebError {
         match self {
             Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
         }
     }
 

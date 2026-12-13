@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Link tag {{ uid }} · ferrisound{% endblock %}
+
+{% block content %}
+<div class="py-4">
+  <h1 class="text-xl font-semibold">Link tag <span class="font-mono">{{ uid }}</span></h1>
+  <p class="opacity-60">Choose the card it should play.</p>
+</div>
+
+<div class="card card-border mx-auto max-w-lg">
+  <div class="card-body gap-4">
+    {% if cards.is_empty() %}
+    <p class="opacity-60">There are no cards yet.</p>
+    {% else %}
+    <ul class="-mx-2" aria-label="Cards">
+      {% for card in cards %}
+      <li class="flex items-center gap-3 px-2 py-2 border-b border-base-content/10 last:border-0">
+        <img src="{{ card.image() }}" alt="" loading="lazy" class="size-12 shrink-0 rounded-box object-cover">
+        <div class="grow min-w-0">
+          <p class="font-medium truncate">{{ card.title }}</p>
+          {% if let Some(subtitle) = card.subtitle %}<p class="text-sm opacity-60 truncate">{{ subtitle }}</p>{% endif %}
+        </div>
+        <form method="post" action="/cards/link/{{ uid }}">
+          <input type="hidden" name="card_id" value="{{ card.id }}" />
+          <button type="submit" class="btn btn-sm btn-primary" aria-label="Link here: {{ card.title }}">Link here</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <div class="card-actions justify-end">
+      <a href="/cards/new?uid={{ uid }}" class="btn btn-ghost">Create a new card instead</a>
+      <a href="/cards/" class="btn">Cancel</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

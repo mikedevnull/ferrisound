@@ -1,8 +1,28 @@
-use ferrisound::{Application, Settings};
+use ferrisound::{
+    Application, Settings,
+    cards::{CardId, Cards, NewCard},
+    lyrion::PlaybackRef,
+};
 
 /// A running server on a random port backed by an in-memory database.
 pub struct TestApp {
     pub base_url: String,
+    /// The app's own store, to set up and check data directly.
+    pub cards: Cards,
+}
+
+impl TestApp {
+    /// Create a card playing playlist 7, optionally with a subtitle.
+    #[allow(dead_code)] // not every test binary uses it
+    pub async fn create_card(&self, title: &str, subtitle: Option<&str>) -> CardId {
+        let card = NewCard {
+            title: title.into(),
+            subtitle: subtitle.map(Into::into),
+            image_url: None,
+            playback_ref: PlaybackRef::playlist(7),
+        };
+        self.cards.create(card, None).await.expect("create card")
+    }
 }
 
 /// An app whose Lyrion is unreachable: nothing listens on port 1.
@@ -22,6 +42,7 @@ pub async fn spawn_app_with_lyrion(lyrion_url: &str) -> TestApp {
 
     let app = Application::build(settings).await.expect("build app");
     let base_url = format!("http://127.0.0.1:{}", app.port());
+    let cards = Cards::new(app.db().clone());
     tokio::spawn(app.run());
-    TestApp { base_url }
+    TestApp { base_url, cards }
 }

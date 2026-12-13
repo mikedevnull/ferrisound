@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE card SET title = ?, subtitle = ?, image_url = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "d00382afe8f382e8ec30156e8a9b47b7ddb28e0a3547f446f5411f73c9e9ae53"
+}

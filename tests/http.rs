@@ -26,7 +26,7 @@ async fn index_renders() {
 }
 
 #[tokio::test]
-async fn reader_and_tags_pages_render() {
+async fn readers_page_renders() {
     let app = common::spawn_app().await;
     let body = reqwest::get(format!("{}/readers/", app.base_url))
         .await
@@ -35,12 +35,6 @@ async fn reader_and_tags_pages_render() {
         .await
         .unwrap();
     assert!(body.contains("No readers registered yet."));
-
-    let res = reqwest::get(format!("{}/tags/", app.base_url))
-        .await
-        .unwrap();
-    assert!(res.status().is_success());
-    assert!(res.text().await.unwrap().contains("Tags"));
 }
 
 #[tokio::test]
@@ -48,7 +42,7 @@ async fn reader_partial_renders() {
     let app = common::spawn_app().await;
     let id = create_reader(&app).await;
 
-    let res = reqwest::get(format!("{}/readers/{id}/card", app.base_url))
+    let res = reqwest::get(format!("{}/readers/{id}/status", app.base_url))
         .await
         .unwrap();
     assert!(res.status().is_success());
@@ -62,7 +56,7 @@ async fn reader_partial_renders() {
 async fn unknown_reader_is_not_found() {
     let app = common::spawn_app().await;
     for id in ["nope", "00000000-0000-4000-8000-000000000000"] {
-        for path in ["", "/card"] {
+        for path in ["", "/status"] {
             let res = get(&app, &format!("/readers/{id}{path}")).await;
             assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}{path}");
         }
@@ -79,6 +73,8 @@ async fn brand_assets_are_served() {
         ("/ferrisound-icon.svg", "image/svg+xml"),
         ("/site.webmanifest", "application/manifest+json"),
         ("/og-image-1200x630.png", "image/png"),
+        ("/card-placeholder-1.webp", "image/webp"),
+        ("/card-placeholder-2.webp", "image/webp"),
     ] {
         let res = reqwest::get(format!("{}{path}", app.base_url))
             .await
@@ -263,8 +259,8 @@ async fn report(app: &common::TestApp, auth: Option<&str>, body: &str) -> reqwes
     request.send().await.unwrap()
 }
 
-async fn card(app: &common::TestApp, id: &str) -> String {
-    get(app, &format!("/readers/{id}/card"))
+async fn status(app: &common::TestApp, id: &str) -> String {
+    get(app, &format!("/readers/{id}/status"))
         .await
         .text()
         .await
@@ -272,26 +268,26 @@ async fn card(app: &common::TestApp, id: &str) -> String {
 }
 
 #[tokio::test]
-async fn reports_show_on_the_reader_card() {
+async fn reports_show_on_the_reader_status() {
     let app = common::spawn_app().await;
     let (id, token) = create_reader_with_token(&app).await;
     let auth = format!("Bearer {token}");
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
 
     // Without Content-Type, as some small HTTP clients send it.
     let res = report(&app, Some(&auth), r#"{"tag": null}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
-    assert!(card(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a tag"));
 
     let res = report(&app, Some(&auth), r#"{"tag": "04:e1:9c:77", "extra": 1}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
-    let body = card(&app, &id).await;
-    assert!(body.contains("New card detected"), "{body}");
+    let body = status(&app, &id).await;
+    assert!(body.contains("Unknown tag"), "{body}");
     assert!(body.contains("UID 04E19C77"), "{body}");
 
     // The scheme is case-insensitive.
     report(&app, Some(&format!("bearer {token}")), r#"{"tag": null}"#).await;
-    assert!(card(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a tag"));
 }
 
 #[tokio::test]
@@ -310,7 +306,7 @@ async fn reports_need_a_valid_token() {
         assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED, "{auth:?}");
         assert_eq!(res.headers()["www-authenticate"], "Bearer");
     }
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
 
     // A deleted reader's token stops working.
     reqwest::Client::new()
@@ -336,5 +332,609 @@ async fn invalid_reports_are_rejected() {
     let res = report(&app, Some(&auth), &huge).await;
     assert!(res.status().is_client_error(), "{}", res.status());
 
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
+}
+
+// ---- cards -----------------------------------------------------------------------
+
+#[tokio::test]
+async fn cards_page_without_cards_invites_to_create_one() {
+    let app = common::spawn_app().await;
+    let res = get(&app, "/cards/").await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains("No cards yet."), "{body}");
+    assert!(body.contains(r#"href="/cards/new""#));
+}
+
+#[tokio::test]
+async fn cards_page_lists_cards_sorted_by_title() {
+    let app = common::spawn_app().await;
+    let bedtime = app.create_card("bedtime Story 3", Some("Side B")).await;
+    let morning = app.create_card("Morning Mix", None).await;
+    app.create_card("Animal Songs", None).await;
+    app.cards
+        .link(bedtime, &"04E1".parse().unwrap())
+        .await
+        .unwrap();
+
+    let body = get(&app, "/cards/").await.text().await.unwrap();
+
+    assert!(!body.contains("No cards yet."));
+    let pos = |s: &str| {
+        body.find(s)
+            .unwrap_or_else(|| panic!("{s} missing: {body}"))
+    };
+    assert!(pos("Animal Songs") < pos("bedtime Story 3"));
+    assert!(pos("bedtime Story 3") < pos("Morning Mix"));
+    assert!(body.contains("Side B"));
+    assert!(body.contains(">1 tag<"), "{body}");
+    assert!(body.contains(">0 tags<"), "{body}");
+    assert!(body.contains(&format!(r#"href="/cards/{morning}""#)));
+    assert!(body.contains(r#"src="/card-placeholder-"#));
+}
+
+/// A POST with a form body that doesn't follow redirects, to check where they lead.
+async fn post_form_no_redirect(app: &common::TestApp, path: &str, body: &str) -> reqwest::Response {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .post(format!("{}{path}", app.base_url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body.to_owned())
+        .send()
+        .await
+        .unwrap()
+}
+
+/// The id of the card a `303` leads to.
+fn created_card_id(res: &reqwest::Response) -> ferrisound::cards::CardId {
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    let location = res.headers()["location"].to_str().unwrap();
+    let (path, query) = location.split_once('?').expect("says what happened");
+    assert_eq!(query, "done=created");
+    path.strip_prefix("/cards/")
+        .expect("redirects to the card")
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn creating_a_card_without_a_tag() {
+    let app = common::spawn_app().await;
+    let res = post_form_no_redirect(
+        &app,
+        "/cards",
+        "title=+Morning+Mix+&subtitle=&image_url=&playback_ref=playlist_id%3A7&uid=",
+    )
+    .await;
+    let id = created_card_id(&res);
+
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.title, "Morning Mix");
+    assert_eq!(card.subtitle, None);
+    assert_eq!(card.playback_ref.as_str(), "playlist_id:7");
+    assert!(app.cards.tags(id).await.unwrap().is_empty());
+
+    let body = get(&app, &format!("/cards/{id}?done=created"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("Morning Mix"), "{body}");
+    assert!(body.contains(">Card created.<"), "{body}");
+}
+
+#[tokio::test]
+async fn creating_a_card_links_the_tag() {
+    let app = common::spawn_app().await;
+    let res = post_form_no_redirect(
+        &app,
+        "/cards",
+        "title=Morning+Mix&playback_ref=playlist_id%3A7&uid=04%3Ae1",
+    )
+    .await;
+    let id = created_card_id(&res);
+
+    assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
+    let body = get(&app, &format!("/cards/{id}?done=created"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        body.contains("Card created. Tag 04E1 is linked to it."),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn creating_a_card_with_invalid_input_keeps_the_values() {
+    let app = common::spawn_app().await;
+    for (input, kept) in [
+        (
+            "title=++&subtitle=Side+A&playback_ref=playlist_id%3A7",
+            r#"value="Side A""#,
+        ),
+        (
+            "title=Mix&image_url=javascript%3Ax&playback_ref=playlist_id%3A7",
+            r#"value="javascript:x""#,
+        ),
+        (
+            "title=Mix&playback_ref=playlist_id%3A7&uid=nope",
+            r#"value="nope""#,
+        ),
+        ("title=Mix&playback_ref=", r#"value="Mix""#),
+    ] {
+        let res = post_form_no_redirect(&app, "/cards", input).await;
+        assert_eq!(
+            res.status(),
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            "{input}"
+        );
+        let body = res.text().await.unwrap();
+        assert!(body.contains("alert-error"), "{input}");
+        assert!(body.contains(kept), "{input}: {body}");
+    }
+    assert!(app.cards.list().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn create_flow_pages_render() {
+    // Lyrion is unreachable here; the picker's content is covered by unit tests.
+    let app = common::spawn_app().await;
+    let body = get(&app, "/cards/new?uid=04E1").await.text().await.unwrap();
+    assert!(body.contains("alert-warning"), "{body}");
+
+    let res = get(&app, "/cards/new?uid=nope").await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let res = get(
+        &app,
+        "/cards/new/form?playback_ref=playlist_id%3A7&title=Morning+Mix&uid=04E1",
+    )
+    .await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains(r#"value="Morning Mix""#), "{body}");
+    assert!(body.contains("will be linked"), "{body}");
+
+    // Without a pick, back to the picker.
+    let res = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(format!("{}/cards/new/form?uid=04E1", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()["location"], "/cards/new?uid=04E1");
+}
+
+#[tokio::test]
+async fn unknown_card_is_not_found() {
+    let app = common::spawn_app().await;
+    for id in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        for path in ["", "/playlist"] {
+            let res = get(&app, &format!("/cards/{id}{path}")).await;
+            assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}{path}");
+        }
+        for (path, body) in [
+            ("", "title=Mix"),
+            ("/playback", "title=Mix&playback_ref=playlist_id%3A3"),
+        ] {
+            let res = post_form_no_redirect(&app, &format!("/cards/{id}{path}"), body).await;
+            assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}{path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn card_page_shows_the_form_and_tags() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", Some("Side A")).await;
+    for uid in ["04E1", "04E2"] {
+        app.cards.link(id, &uid.parse().unwrap()).await.unwrap();
+    }
+
+    let body = get(&app, &format!("/cards/{id}"))
+        .await
+        .text()
+        .await
+        .unwrap();
+
+    assert!(body.contains(r#"value="Morning Mix""#), "{body}");
+    assert!(body.contains(r#"value="Side A""#), "{body}");
+    assert!(body.contains(&format!(r#"href="/cards/{id}/playlist""#)));
+    assert!(body.contains(&format!(r#"hx-delete="/cards/{id}""#)));
+    assert!(body.contains("2 linked tags will be unlinked."), "{body}");
+    assert!(body.contains("04E2"));
+}
+
+#[tokio::test]
+async fn editing_a_card() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", Some("Side A")).await;
+    let path = format!("/cards/{id}");
+
+    let res = post_form_no_redirect(
+        &app,
+        &path,
+        "title=+Evening+Mix+&subtitle=&image_url=%2Fcovers%2Fmix.jpg",
+    )
+    .await;
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("{path}?done=saved"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(body.contains("Changes saved."), "{body}");
+
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.title, "Evening Mix");
+    assert_eq!(card.subtitle, None);
+    assert_eq!(card.image_url.as_deref(), Some("/covers/mix.jpg"));
+    assert_eq!(card.playback_ref.as_str(), "playlist_id:7");
+}
+
+#[tokio::test]
+async fn editing_a_card_with_invalid_input_changes_nothing() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    let path = format!("/cards/{id}");
+
+    for (input, kept) in [
+        ("title=++&subtitle=Side+B", r#"value="Side B""#),
+        ("title=Mix&image_url=nope", r#"value="nope""#),
+    ] {
+        let res = post_form_no_redirect(&app, &path, input).await;
+        assert_eq!(
+            res.status(),
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            "{input}"
+        );
+        let body = res.text().await.unwrap();
+        assert!(body.contains("alert-error"), "{input}");
+        assert!(body.contains(kept), "{input}: {body}");
+    }
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.title, "Morning Mix");
+    assert_eq!(card.image_url, None);
+}
+
+#[tokio::test]
+async fn changing_the_playlist_overwrites_the_details() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", Some("Side A")).await;
+
+    // Lyrion is unreachable here; the picker's content is covered by unit tests.
+    let body = get(&app, &format!("/cards/{id}/playlist"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("alert-warning"), "{body}");
+
+    let res = post_form_no_redirect(
+        &app,
+        &format!("/cards/{id}/playback"),
+        "playback_ref=playlist_id%3A3&title=Bedtime+Story+3",
+    )
+    .await;
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("/cards/{id}?done=playlist"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(
+        body.contains("The card now plays Bedtime Story 3"),
+        "{body}"
+    );
+
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.title, "Bedtime Story 3");
+    assert_eq!(card.subtitle, None);
+    assert_eq!(card.playback_ref.as_str(), "playlist_id:3");
+
+    for invalid in [
+        "playback_ref=&title=X",
+        "playback_ref=playlist_id%3A3&title=",
+    ] {
+        let res = post_form_no_redirect(&app, &format!("/cards/{id}/playback"), invalid).await;
+        assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST, "{invalid}");
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_card_unlinks_its_tags() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    app.cards.link(id, &"04E1".parse().unwrap()).await.unwrap();
+
+    // The second time, it is already gone, which is just as good.
+    for _ in 0..2 {
+        let res = reqwest::Client::new()
+            .delete(format!("{}/cards/{id}", app.base_url))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+        assert_eq!(res.headers()["hx-redirect"], "/cards/?done=deleted");
+    }
+    let body = get(&app, "/cards/?done=deleted")
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("Card deleted."), "{body}");
+
+    assert_eq!(app.cards.get(id).await.unwrap(), None);
+    let owner = app.cards.find_by_uid(&"04E1".parse().unwrap()).await;
+    assert_eq!(owner.unwrap(), None);
+}
+
+/// Create a reader with this label, put `tag` on it, and return its token.
+async fn reader_with_tag(app: &common::TestApp, label: &str, tag: &str) -> String {
+    let body = format!("label={label}&player_id=aa%3Abb");
+    let page = reqwest::Client::new()
+        .post(format!("{}/readers/", app.base_url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let (_, rest) = page.split_once(r#"value="fs_"#).expect("token is shown");
+    let token = format!("fs_{}", rest.split_once('"').unwrap().0);
+    let res = report(
+        app,
+        Some(&format!("Bearer {token}")),
+        &format!(r#"{{"tag": "{tag}"}}"#),
+    )
+    .await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    token
+}
+
+async fn card_tags(app: &common::TestApp, id: ferrisound::cards::CardId) -> String {
+    let res = get(app, &format!("/cards/{id}/tags")).await;
+    assert!(res.status().is_success());
+    res.text().await.unwrap()
+}
+
+async fn link(
+    app: &common::TestApp,
+    id: ferrisound::cards::CardId,
+    uid: &str,
+) -> reqwest::Response {
+    post_form_no_redirect(app, &format!("/cards/{id}/tags"), &format!("uid={uid}")).await
+}
+
+#[tokio::test]
+async fn linking_a_tag_on_a_reader() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    assert!(
+        card_tags(&app, id)
+            .await
+            .contains("Put a tag on a reader to link it.")
+    );
+
+    reader_with_tag(&app, "Kitchen", "04:e1").await;
+    let body = card_tags(&app, id).await;
+    assert!(body.contains("Unknown tag"), "{body}");
+    assert!(body.contains("on Kitchen"), "{body}");
+    assert!(body.contains(">Link<"), "{body}");
+    assert!(body.contains(r#"hx-trigger="every 3s""#));
+
+    let res = link(&app, id, "04E1").await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(
+        body.contains(&format!(r#"hx-delete="/cards/{id}/tags/04E1""#)),
+        "{body}"
+    );
+    assert!(body.contains("Put a tag on a reader to link it."), "{body}");
+    assert!(
+        body.contains(r#"hx-swap-oob="innerHTML:#card-notice""#),
+        "{body}"
+    );
+    assert!(body.contains("Tag 04E1 linked."), "{body}");
+    // Polling leaves the notice alone.
+    assert!(!card_tags(&app, id).await.contains("hx-swap-oob"));
+    assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
+
+    // The reader now shows the card.
+    let list = get(&app, "/readers/").await.text().await.unwrap();
+    assert!(list.contains("Morning Mix"), "{list}");
+}
+
+#[tokio::test]
+async fn moving_a_tag_from_another_card() {
+    let app = common::spawn_app().await;
+    let old = app.create_card("Bedtime Story 3", None).await;
+    let new = app.create_card("Morning Mix", None).await;
+    app.cards.link(old, &"04E1".parse().unwrap()).await.unwrap();
+    reader_with_tag(&app, "Kitchen", "04E1").await;
+
+    let body = card_tags(&app, new).await;
+    assert!(body.contains("belongs to"), "{body}");
+    assert!(body.contains("Bedtime Story 3"), "{body}");
+    assert!(body.contains(">Move here<"), "{body}");
+    assert!(body.contains("hx-confirm="), "{body}");
+    // On its own card, the tag is linked and on the reader.
+    let body = card_tags(&app, old).await;
+    assert!(body.contains("on Kitchen"), "{body}");
+    assert!(!body.contains("Move here"), "{body}");
+
+    let body = link(&app, new, "04E1").await.text().await.unwrap();
+    assert!(
+        body.contains("Tag 04E1 moved here from Bedtime Story 3."),
+        "{body}"
+    );
+
+    assert!(app.cards.tags(old).await.unwrap().is_empty());
+    assert_eq!(
+        app.cards.tags(new).await.unwrap(),
+        ["04E1".parse().unwrap()]
+    );
+}
+
+#[tokio::test]
+async fn unlinking_a_tag() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    app.cards.link(id, &"04E1".parse().unwrap()).await.unwrap();
+
+    // Twice: the second time, it is already unlinked, which is just as good,
+    // but there's nothing to report.
+    for unlinked in [true, false] {
+        let res = reqwest::Client::new()
+            .delete(format!("{}/cards/{id}/tags/04E1", app.base_url))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+        let body = res.text().await.unwrap();
+        assert!(body.contains("No tags linked yet."));
+        assert_eq!(body.contains("Tag 04E1 unlinked."), unlinked, "{body}");
+    }
+    assert!(app.cards.tags(id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn linking_needs_a_card_and_a_valid_uid() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    let client = reqwest::Client::new();
+
+    assert_eq!(
+        link(&app, id, "nope").await.status(),
+        reqwest::StatusCode::BAD_REQUEST
+    );
+    let res = client
+        .delete(format!("{}/cards/{id}/tags/nope", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    for unknown in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let res = get(&app, &format!("/cards/{unknown}/tags")).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+        let res = post_form_no_redirect(&app, &format!("/cards/{unknown}/tags"), "uid=04E1").await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+        let res = client
+            .delete(format!("{}/cards/{unknown}/tags/04E1", app.base_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+    }
+    assert!(
+        app.cards
+            .find_by_uid(&"04E1".parse().unwrap())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn unknown_tags_on_readers_are_offered_on_the_cards_page() {
+    let app = common::spawn_app().await;
+    let unknown = async || get(&app, "/cards/unknown-tags").await.text().await.unwrap();
+    let partial = unknown().await;
+    assert!(!partial.contains("Unknown tag"), "{partial}");
+    assert!(
+        partial.contains(r#"hx-trigger="every 3s""#),
+        "keeps polling"
+    );
+
+    reader_with_tag(&app, "Kitchen", "04E1").await;
+    // A linked tag on another reader isn't offered.
+    let id = app.create_card("Morning Mix", None).await;
+    app.cards.link(id, &"04E2".parse().unwrap()).await.unwrap();
+    reader_with_tag(&app, "Attic", "04E2").await;
+
+    for body in [
+        unknown().await,
+        get(&app, "/cards/").await.text().await.unwrap(),
+    ] {
+        assert!(body.contains("Unknown tag"), "{body}");
+        assert!(body.contains("04E1") && body.contains("Kitchen"), "{body}");
+        assert!(body.contains(r#"href="/cards/new?uid=04E1""#), "{body}");
+        assert!(body.contains(r#"href="/cards/link/04E1""#), "{body}");
+        assert!(!body.contains("04E2"), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn linking_an_unknown_tag_to_an_existing_card() {
+    let app = common::spawn_app().await;
+    let mix = app.create_card("Morning Mix", Some("Side A")).await;
+    app.create_card("Bedtime Story 3", None).await;
+
+    let body = get(&app, "/cards/link/04:e1").await.text().await.unwrap();
+    assert!(
+        body.contains("Morning Mix") && body.contains("Bedtime Story 3"),
+        "{body}"
+    );
+    assert!(body.contains(r#"action="/cards/link/04E1""#), "{body}");
+    assert!(
+        body.contains(&format!(r#"name="card_id" value="{mix}""#)),
+        "{body}"
+    );
+
+    let res = post_form_no_redirect(&app, "/cards/link/04E1", &format!("card_id={mix}")).await;
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    let location = res.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(location, format!("/cards/{mix}?done=linked"));
+    let body = get(&app, &location).await.text().await.unwrap();
+    assert!(body.contains("Tag linked to this card."), "{body}");
+    assert_eq!(
+        app.cards.tags(mix).await.unwrap(),
+        ["04E1".parse().unwrap()]
+    );
+
+    let res = get(&app, "/cards/link/nope").await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+    let res = post_form_no_redirect(&app, "/cards/link/nope", &format!("card_id={mix}")).await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+    for card_id in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let body = format!("card_id={card_id}");
+        let res = post_form_no_redirect(&app, "/cards/link/04E2", &body).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{card_id}");
+    }
+}
+
+#[tokio::test]
+async fn reader_with_an_unknown_tag_offers_to_create_a_card() {
+    let app = common::spawn_app().await;
+    reader_with_tag(&app, "Kitchen", "04:e1").await;
+
+    let body = get(&app, "/readers/").await.text().await.unwrap();
+
+    assert!(body.contains("Unknown tag"), "{body}");
+    assert!(body.contains(r#"href="/cards/new?uid=04E1""#), "{body}");
+}
+
+#[tokio::test]
+async fn unknown_done_values_show_no_notice() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    for path in [
+        format!("/cards/{id}?done=nope"),
+        "/cards/?done=saved".into(),
+    ] {
+        let res = get(&app, &path).await;
+        assert!(res.status().is_success(), "{path}");
+        let body = res.text().await.unwrap();
+        assert!(
+            !body.contains(r#"role="status" class="alert"#),
+            "{path}: {body}"
+        );
+    }
 }

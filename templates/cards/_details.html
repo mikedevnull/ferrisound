@@ -1,0 +1,33 @@
+{# Title, subtitle and image URL of the card form. Expects `form` (CardForm),
+   `placeholder` and `max_title_chars` in scope. #}
+<div class="flex gap-4 items-start">
+  <img id="image-preview" src="{% if let Some(url) = form.preview_url() %}{{ url }}{% else %}{{ placeholder }}{% endif %}"
+    data-placeholder="{{ placeholder }}" alt="" class="size-20 sm:size-28 shrink-0 rounded-box border border-base-content/20 object-cover">
+  <fieldset class="fieldset gap-1 grow min-w-0">
+    <legend class="fieldset-legend sr-only">Card details</legend>
+
+    <label class="label text-base-content font-medium" for="title">Title</label>
+    <input type="text" id="title" name="title" value="{{ form.title }}" class="input validator w-full" required
+      maxlength="{{ max_title_chars }}" autocomplete="off" />
+    <p class="validator-hint hidden">Enter a title for the card.</p>
+
+    <label class="label text-base-content font-medium mt-3" for="subtitle">Subtitle <span class="opacity-60 font-normal">(optional)</span></label>
+    <input type="text" id="subtitle" name="subtitle" value="{{ form.subtitle }}" class="input w-full" autocomplete="off" />
+
+    <label class="label text-base-content font-medium mt-3" for="image_url">Image URL <span class="opacity-60 font-normal">(optional)</span></label>
+    <input type="text" id="image_url" name="image_url" value="{{ form.image_url }}" class="input w-full"
+      placeholder="https://…" inputmode="url" autocomplete="off" spellcheck="false" />
+    <p class="label whitespace-normal">Without an image, the card shows a placeholder.</p>
+  </fieldset>
+</div>
+<script>
+  (() => {
+    const input = document.getElementById("image_url");
+    const preview = document.getElementById("image-preview");
+    input.addEventListener("change", () => {
+      const url = input.value.trim();
+      const allowed = ["http://", "https://", "/"].some((prefix) => url.startsWith(prefix));
+      preview.src = allowed ? url : preview.dataset.placeholder;
+    });
+  })();
+</script>

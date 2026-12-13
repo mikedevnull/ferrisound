@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO card (id, title, subtitle, image_url, playback_ref) VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "e3cece6495f367ea1b1019a8a04cdd73181946c05104dfaa6bf87d5974240c1e"
+}

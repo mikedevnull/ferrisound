@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT uid AS \"uid: TagUid\" FROM card_tag WHERE card_id = ? ORDER BY uid",
+  "describe": {
+    "columns": [
+      {
+        "name": "uid: TagUid",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card_tag",
+            "name": "uid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "994650176aba1fc6bcdc47a4903a212808bc2a4a82a9ce4db8e3790d5e716382"
+}

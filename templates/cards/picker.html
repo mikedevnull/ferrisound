@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}{{ heading }} · ferrisound{% endblock %}
+
+{% block content %}
+<div class="py-4">
+  <h1 class="text-xl font-semibold">{{ heading }}</h1>
+</div>
+
+<div class="card card-border mx-auto max-w-lg">
+  <div class="card-body gap-4">
+    {% if lyrion_unavailable %}
+    <div role="alert" class="alert alert-warning">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+      </svg>
+      <span>The Lyrion server can't be reached, so no playlists can be listed. Check that it's running, then
+        <a class="link" href="{{ retry_url }}">try again</a>.</span>
+    </div>
+    {% else if picks.is_empty() %}
+    <div role="alert" class="alert alert-info alert-soft">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
+        stroke="currentColor" class="size-6 shrink-0">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
+      </svg>
+      <span>Lyrion has no saved playlists yet. Save one in Lyrion, then <a class="link" href="{{ retry_url }}">reload
+          this page</a>.</span>
+    </div>
+    {% else %}
+    <label class="input w-full">
+      <svg aria-hidden="true" class="h-[1em] opacity-50" xmlns="http://www.w3.org/2000/svg" fill="none"
+        viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+      </svg>
+      <input type="search" id="pick-filter" placeholder="Filter playlists" aria-label="Filter playlists"
+        autocomplete="off" autofocus />
+    </label>
+
+    <ul id="picks" class="list -mx-2" aria-label="Playlists">
+      {% for pick in picks %}
+      <li class="list-row p-0" data-name="{{ pick.title|lower }}">
+        {% if let Some(action) = self.post_url() %}
+        <form method="post" action="{{ action }}" class="col-span-full">
+          <input type="hidden" name="playback_ref" value="{{ pick.playback_ref }}" />
+          <input type="hidden" name="title" value="{{ pick.title }}" />
+          {% if let Some(subtitle) = pick.subtitle %}<input type="hidden" name="subtitle" value="{{ subtitle }}" />{% endif %}
+          {% if let Some(image_url) = pick.image_url %}<input type="hidden" name="image_url" value="{{ image_url }}" />{% endif %}
+          <button type="submit" class="w-full text-left flex flex-col px-3 py-2 rounded-box cursor-pointer hover:bg-base-200 focus-visible:bg-base-200">
+            <span class="font-medium break-words">{{ pick.title }}</span>
+            {% if let Some(subtitle) = pick.subtitle %}<span class="text-sm opacity-60">{{ subtitle }}</span>{% endif %}
+          </button>
+        </form>
+        {% else %}
+        <a href="{{ self.pick_url(pick) }}" class="col-span-full flex flex-col px-3 py-2 rounded-box hover:bg-base-200 focus-visible:bg-base-200">
+          <span class="font-medium break-words">{{ pick.title }}</span>
+          {% if let Some(subtitle) = pick.subtitle %}<span class="text-sm opacity-60">{{ subtitle }}</span>{% endif %}
+        </a>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <p id="no-picks" class="text-sm opacity-60 text-center py-4" hidden>No playlist matches.</p>
+    {% endif %}
+
+    <div class="card-actions justify-end">
+      <a href="{{ cancel_url }}" class="btn btn-ghost">Cancel</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const filter = document.getElementById("pick-filter");
+    if (!filter) return;
+    const items = [...document.querySelectorAll("#picks > li")];
+    const none = document.getElementById("no-picks");
+    filter.addEventListener("input", () => {
+      const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const item of items) {
+        const match = words.every((word) => item.dataset.name.includes(word));
+        item.hidden = !match;
+        shown += match;
+      }
+      none.hidden = shown > 0;
+    });
+  })();
+</script>
+{% endblock %}

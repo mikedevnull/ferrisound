@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}{{ card.title }} · ferrisound{% endblock %}
+
+{% block content %}
+<div class="py-4">
+  <h1 class="text-xl font-semibold break-words">{{ card.title }}</h1>
+</div>
+
+<div class="mx-auto max-w-lg">
+  {% include "cards/_notice.html" %}
+</div>
+
+<div class="flex flex-col gap-4 mx-auto max-w-lg">
+  <div class="card card-border">
+    <form method="post" action="/cards/{{ card.id }}" class="card-body gap-4">
+      {% include "cards/_error.html" %}
+
+      {% include "cards/_details.html" %}
+
+      <div class="card-actions items-center mt-2">
+        <a href="/cards/{{ card.id }}/playlist" class="btn btn-ghost mr-auto">Change playlist</a>
+        <a href="/cards/" class="btn btn-ghost">Cancel</a>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </div>
+
+  {% include "cards/_tags.html" %}
+
+  <div class="flex justify-end">
+    <button type="button" class="btn btn-error btn-outline" hx-delete="/cards/{{ card.id }}"
+      hx-confirm="{{ self.delete_confirmation() }}">Delete card</button>
+  </div>
+</div>
+{% endblock %}

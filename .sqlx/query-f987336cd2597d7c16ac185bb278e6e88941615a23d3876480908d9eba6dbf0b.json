@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO card_tag (uid, card_id) SELECT ?, id FROM card WHERE id = ?\n             ON CONFLICT (uid) DO UPDATE SET card_id = excluded.card_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f987336cd2597d7c16ac185bb278e6e88941615a23d3876480908d9eba6dbf0b"
+}

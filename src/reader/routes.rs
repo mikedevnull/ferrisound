@@ -19,10 +19,10 @@ use super::{
     },
 };
 use crate::{
+    cards::Cards,
     error::WebError,
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     routes::Page,
-    tags::Tags,
 };
 
 const MAX_LABEL_CHARS: usize = 64;
@@ -63,7 +63,7 @@ impl ReaderForm {
 /// What to show for a reader, given its last report (if any since the server started).
 async fn reader_state(
     live: Option<LiveState>,
-    tags: &Tags,
+    cards: &Cards,
     now: Instant,
 ) -> Result<ReaderState, WebError> {
     let Some(live) = live else {
@@ -78,13 +78,14 @@ async fn reader_state(
     let Some(uid) = live.tag else {
         return Ok(ReaderState::Idle);
     };
-    Ok(match tags.find_by_uid(&uid).await? {
-        Some(tag) => ReaderState::Active {
-            title: tag.title,
-            subtitle: tag.subtitle.unwrap_or_default(),
-            image_url: tag.image_url,
+    Ok(match cards.find_by_uid(&uid).await? {
+        Some(card) => ReaderState::Active {
+            image_url: card.image().to_owned(),
+            title: card.title,
+            subtitle: card.subtitle.unwrap_or_default(),
+            uid: uid.to_string(),
         },
-        None => ReaderState::NewCard {
+        None => ReaderState::UnknownTag {
             uid: uid.to_string(),
         },
     })
@@ -93,10 +94,10 @@ async fn reader_state(
 async fn reader_view(
     reader: Reader,
     live: &LiveReaders,
-    tags: &Tags,
+    cards: &Cards,
     now: Instant,
 ) -> Result<ReaderView, WebError> {
-    let state = reader_state(live.get(reader.id), tags, now).await?;
+    let state = reader_state(live.get(reader.id), cards, now).await?;
     Ok(ReaderView::new(reader, state))
 }
 
@@ -104,12 +105,12 @@ async fn reader_view(
 pub async fn index(
     readers: Data<Readers>,
     live: Data<LiveReaders>,
-    tags: Data<Tags>,
+    cards: Data<Cards>,
 ) -> Result<ReaderIndexPage, WebError> {
     let now = Instant::now();
     let mut views = Vec::new();
     for reader in readers.list().await? {
-        views.push(reader_view(reader, &live, &tags, now).await?);
+        views.push(reader_view(reader, &live, &cards, now).await?);
     }
     Ok(ReaderIndexPage {
         version: env!("CARGO_PKG_VERSION"),
@@ -278,16 +279,16 @@ async fn delete_reader(
         .finish())
 }
 
-/// htmx partial: a single reader card, for swapping into `#reader-{id}`.
-async fn reader_card(
+/// htmx partial: a single reader's status, for swapping into `#reader-{id}`.
+async fn reader_status(
     id: Path<String>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
-    tags: Data<Tags>,
+    cards: Data<Cards>,
 ) -> Result<ReaderPartial, WebError> {
     let reader = find_reader(&readers, &id).await?;
     Ok(ReaderPartial {
-        reader: reader_view(reader, &live, &tags, Instant::now()).await?,
+        reader: reader_view(reader, &live, &cards, Instant::now()).await?,
     })
 }
 
@@ -301,7 +302,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/{id}", web::get().to(configure_reader::<LyrionClient>))
             .route("/{id}", web::post().to(update_reader::<LyrionClient>))
             .route("/{id}", web::delete().to(delete_reader))
-            .route("/{id}/card", web::get().to(reader_card)),
+            .route("/{id}/status", web::get().to(reader_status)),
     );
 }
 
@@ -312,7 +313,10 @@ mod tests {
     use askama::Template;
 
     use super::*;
-    use crate::lyrion::{LyrionClientError, MockLyrionApi, Player, PlayerId};
+    use crate::{
+        cards::NewCard,
+        lyrion::{LyrionClientError, MockLyrionApi, PlaybackRef, Player, PlayerId},
+    };
 
     fn player(id: &str, name: &str, connected: bool) -> Player {
         Player {
@@ -444,26 +448,30 @@ mod tests {
             .unwrap()
     }
 
-    async fn tags_with_abbey_road() -> Tags {
+    async fn cards_with_morning_mix() -> Cards {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-        sqlx::query(
-            "INSERT INTO tag (id, uid, title, subtitle, playback_ref) \
-             VALUES ('6f1c2a3e-0000-4000-8000-000000000001', '04E1', 'Abbey Road', 'The Beatles', 'album_id:42')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        Tags::new(pool)
+        let cards = Cards::new(pool);
+        let card = NewCard {
+            title: "Morning Mix".into(),
+            subtitle: Some("Side A".into()),
+            image_url: None,
+            playback_ref: PlaybackRef::new("playlist_id:7"),
+        };
+        cards
+            .create(card, Some(&"04E1".parse().unwrap()))
+            .await
+            .unwrap();
+        cards
     }
 
     #[tokio::test]
     async fn reader_state_from_live_state() {
-        let tags = tags_with_abbey_road().await;
+        let cards = cards_with_morning_mix().await;
         let now = Instant::now();
         let live = |tag: Option<&str>, ago_secs: u64| {
             Some(LiveState {
@@ -471,7 +479,7 @@ mod tests {
                 last_seen: now - std::time::Duration::from_secs(ago_secs),
             })
         };
-        let state = async |live| reader_state(live, &tags, now).await.unwrap();
+        let state = async |live| reader_state(live, &cards, now).await.unwrap();
 
         assert!(matches!(
             state(None).await,
@@ -484,12 +492,13 @@ mod tests {
         assert!(matches!(state(live(None, 0)).await, ReaderState::Idle));
         assert!(matches!(
             state(live(Some("04E1"), 10)).await,
-            ReaderState::Active { title, subtitle, image_url: None }
-                if title == "Abbey Road" && subtitle == "The Beatles"
+            ReaderState::Active { title, subtitle, image_url, uid }
+                if title == "Morning Mix" && subtitle == "Side A" && uid == "04E1"
+                    && image_url.starts_with("/card-placeholder-")
         ));
         assert!(matches!(
             state(live(Some("FF"), 10)).await,
-            ReaderState::NewCard { uid } if uid == "FF"
+            ReaderState::UnknownTag { uid } if uid == "FF"
         ));
     }
 

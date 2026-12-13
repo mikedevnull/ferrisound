@@ -1,0 +1,51 @@
+{# Tags section of a card's page. Expects a `CardTags` named `tags` in scope.
+   Polls for the tags on readers; its buttons swap it in place. #}
+<section id="card-tags" class="card card-border" aria-labelledby="card-tags-title"
+  hx-get="/cards/{{ tags.card_id }}/tags" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML">
+  <div class="card-body gap-3">
+    <h2 id="card-tags-title" class="card-title text-base">Tags</h2>
+    {% if tags.linked.is_empty() %}
+    <p class="text-sm opacity-60">No tags linked yet.</p>
+    {% else %}
+    <ul aria-label="Linked tags">
+      {% for tag in tags.linked %}
+      <li class="flex items-center gap-3 py-2 border-b border-base-content/10 last:border-0">
+        <span class="status status-success" aria-hidden="true"></span>
+        <div class="grow min-w-0">
+          <span class="font-mono">{{ tag.uid }}</span>
+          {% if let Some(reader) = tag.reader %}<span class="text-sm opacity-60">on {{ reader }}</span>{% endif %}
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" hx-delete="/cards/{{ tags.card_id }}/tags/{{ tag.uid }}"
+          aria-label="Unlink tag {{ tag.uid }}">Unlink</button>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <h3 class="text-sm font-medium opacity-60 mt-2">On readers now</h3>
+    {% if tags.others.is_empty() %}
+    <p class="text-sm opacity-60">Put a tag on a reader to link it.</p>
+    {% else %}
+    <ul aria-label="Tags on readers">
+      {% for tag in tags.others %}
+      <li class="flex items-center gap-3 py-2 border-b border-base-content/10 last:border-0">
+        <div class="grow min-w-0">
+          <div><span class="font-mono">{{ tag.uid }}</span> <span class="text-sm opacity-60">on {{ tag.reader }}</span></div>
+          {% if let Some(owner) = tag.owner %}
+          <div class="text-sm truncate">belongs to <a class="link" href="/cards/{{ owner.id }}"><em>{{ owner.title }}</em></a></div>
+          {% else %}
+          <div class="text-sm opacity-60">Unknown tag</div>
+          {% endif %}
+        </div>
+        <form hx-post="/cards/{{ tags.card_id }}/tags" {% if let Some(owner) = tag.owner %}hx-confirm="Move tag {{ tag.uid }} from {{ owner.title }} to this card?"{% endif %}>
+          <input type="hidden" name="uid" value="{{ tag.uid }}" />
+          <button type="submit" class="btn btn-sm btn-primary {% if tag.owner.is_some() %}btn-outline{% endif %}">
+            {%- if tag.owner.is_some() %}Move here{% else %}Link{% endif -%}
+          </button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>

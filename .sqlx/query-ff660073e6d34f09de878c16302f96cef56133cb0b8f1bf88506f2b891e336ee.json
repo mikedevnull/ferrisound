@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.uid AS \"uid: TagUid\", c.id AS \"id: CardId\", c.title\n               FROM card_tag t JOIN card c ON c.id = t.card_id\n               WHERE t.uid IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "uid: TagUid",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card_tag",
+            "name": "uid"
+          }
+        }
+      },
+      {
+        "name": "id: CardId",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ff660073e6d34f09de878c16302f96cef56133cb0b8f1bf88506f2b891e336ee"
+}
