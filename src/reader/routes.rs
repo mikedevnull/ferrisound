@@ -278,8 +278,8 @@ async fn delete_reader(
         .finish())
 }
 
-/// htmx partial: a single reader card, for swapping into `#reader-{id}`.
-async fn reader_card(
+/// htmx partial: a single reader's status, for swapping into `#reader-{id}`.
+async fn reader_status(
     id: Path<String>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
@@ -301,7 +301,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/{id}", web::get().to(configure_reader::<LyrionClient>))
             .route("/{id}", web::post().to(update_reader::<LyrionClient>))
             .route("/{id}", web::delete().to(delete_reader))
-            .route("/{id}/card", web::get().to(reader_card)),
+            .route("/{id}/status", web::get().to(reader_status)),
     );
 }
 

@@ -1,4 +1,4 @@
-//! Reader card view model and its htmx partial.
+//! Reader status view model and its htmx partial.
 
 use std::{borrow::Cow, time::Duration};
 
@@ -175,7 +175,7 @@ pub struct ReaderCreatedPage {
     pub(crate) token: ReaderToken,
 }
 
-/// htmx partial: a single reader card, swappable via `#reader-{id}`.
+/// htmx partial: a single reader's status, swappable via `#reader-{id}`.
 #[derive(Template, WebTemplate)]
 #[template(path = "reader/_reader.html")]
 pub struct ReaderPartial {
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn polls_for_updates() {
         let html = render(ReaderState::Idle);
-        assert!(html.contains(r#"hx-get="/readers/AB12/card""#));
+        assert!(html.contains(r#"hx-get="/readers/AB12/status""#));
         assert!(html.contains(r#"hx-swap="outerHTML""#));
     }
 

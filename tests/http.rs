@@ -48,7 +48,7 @@ async fn reader_partial_renders() {
     let app = common::spawn_app().await;
     let id = create_reader(&app).await;
 
-    let res = reqwest::get(format!("{}/readers/{id}/card", app.base_url))
+    let res = reqwest::get(format!("{}/readers/{id}/status", app.base_url))
         .await
         .unwrap();
     assert!(res.status().is_success());
@@ -62,7 +62,7 @@ async fn reader_partial_renders() {
 async fn unknown_reader_is_not_found() {
     let app = common::spawn_app().await;
     for id in ["nope", "00000000-0000-4000-8000-000000000000"] {
-        for path in ["", "/card"] {
+        for path in ["", "/status"] {
             let res = get(&app, &format!("/readers/{id}{path}")).await;
             assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}{path}");
         }
@@ -263,8 +263,8 @@ async fn report(app: &common::TestApp, auth: Option<&str>, body: &str) -> reqwes
     request.send().await.unwrap()
 }
 
-async fn card(app: &common::TestApp, id: &str) -> String {
-    get(app, &format!("/readers/{id}/card"))
+async fn status(app: &common::TestApp, id: &str) -> String {
+    get(app, &format!("/readers/{id}/status"))
         .await
         .text()
         .await
@@ -272,26 +272,26 @@ async fn card(app: &common::TestApp, id: &str) -> String {
 }
 
 #[tokio::test]
-async fn reports_show_on_the_reader_card() {
+async fn reports_show_on_the_reader_status() {
     let app = common::spawn_app().await;
     let (id, token) = create_reader_with_token(&app).await;
     let auth = format!("Bearer {token}");
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
 
     // Without Content-Type, as some small HTTP clients send it.
     let res = report(&app, Some(&auth), r#"{"tag": null}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
-    assert!(card(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a card"));
 
     let res = report(&app, Some(&auth), r#"{"tag": "04:e1:9c:77", "extra": 1}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
-    let body = card(&app, &id).await;
+    let body = status(&app, &id).await;
     assert!(body.contains("New card detected"), "{body}");
     assert!(body.contains("UID 04E19C77"), "{body}");
 
     // The scheme is case-insensitive.
     report(&app, Some(&format!("bearer {token}")), r#"{"tag": null}"#).await;
-    assert!(card(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a card"));
 }
 
 #[tokio::test]
@@ -310,7 +310,7 @@ async fn reports_need_a_valid_token() {
         assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED, "{auth:?}");
         assert_eq!(res.headers()["www-authenticate"], "Bearer");
     }
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
 
     // A deleted reader's token stops working.
     reqwest::Client::new()
@@ -336,5 +336,5 @@ async fn invalid_reports_are_rejected() {
     let res = report(&app, Some(&auth), &huge).await;
     assert!(res.status().is_client_error(), "{}", res.status());
 
-    assert!(card(&app, &id).await.contains("Not connected"));
+    assert!(status(&app, &id).await.contains("Not connected"));
 }
