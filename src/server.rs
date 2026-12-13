@@ -10,6 +10,7 @@ use crate::{
     config::Settings,
     db,
     lyrion::LyrionClient,
+    playback::Playback,
     reader::{LiveReaders, Readers},
     routes,
 };
@@ -48,7 +49,13 @@ impl Application {
         // One instance for all workers, so they share what readers report.
         let live = Data::new(LiveReaders::new());
         let state = AppState { db: pool.clone() };
-        let lyrion = Data::new(LyrionClient::new(&settings.lyrion)?);
+        let lyrion_client = LyrionClient::new(&settings.lyrion)?;
+        // One task for all workers, so Lyrion gets commands in order.
+        let playback = Data::new(Playback::spawn(
+            Cards::new(pool.clone()),
+            lyrion_client.clone(),
+        ));
+        let lyrion = Data::new(lyrion_client);
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
         let address = listener.local_addr()?;
@@ -67,6 +74,7 @@ impl Application {
                 .app_data(readers.clone())
                 .app_data(cards.clone())
                 .app_data(live.clone())
+                .app_data(playback.clone())
                 .configure(routes::init_routes)
         })
         .listen(listener)?

@@ -13,7 +13,7 @@ use actix_web::{
 use serde::Deserialize;
 
 use super::{LiveReaders, Reader, Readers};
-use crate::cards::TagUid;
+use crate::{cards::TagUid, playback::Playback};
 
 /// A report is a few dozen bytes; anything much larger is a broken reader.
 const MAX_BODY_BYTES: usize = 1024;
@@ -85,14 +85,16 @@ async fn report_state(
     body: Bytes,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
+    playback: Data<Playback>,
 ) -> Result<HttpResponse, ApiError> {
     let reader = authenticate(&request, &readers).await?;
     let report: StateReport =
         serde_json::from_slice(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
 
     if let Some(event) = live.report(reader.id, report.tag, Instant::now()) {
-        // Stub until playback is implemented.
         tracing::info!(reader = %reader.label, reader_id = %reader.id, "{event}");
+        // In the background: Lyrion may take longer than the reader waits.
+        playback.tag_event(reader, event);
     }
     Ok(HttpResponse::NoContent().finish())
 }

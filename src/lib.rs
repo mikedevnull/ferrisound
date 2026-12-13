@@ -9,6 +9,7 @@ pub mod config;
 pub mod db;
 mod error;
 pub mod lyrion;
+pub mod playback;
 pub mod reader;
 mod routes;
 pub mod server;
