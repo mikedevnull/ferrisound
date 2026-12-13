@@ -1274,3 +1274,68 @@ async fn missing_covers_are_fetched_at_startup() {
     }
     panic!("the cover was not fetched");
 }
+
+// ---- language ---------------------------------------------------------------
+
+#[tokio::test]
+async fn page_language_follows_accept_language() {
+    let app = common::spawn_app().await;
+    let body = reqwest::Client::new()
+        .get(format!("{}/cards/", app.base_url))
+        .header("Accept-Language", "de-DE,de;q=0.9,en;q=0.8")
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains(r#"<html lang="de">"#), "{body}");
+    assert!(body.contains(">Karten</a>"), "{body}");
+}
+
+#[tokio::test]
+async fn switching_language_sets_cookie_and_returns_to_page() {
+    let app = common::spawn_app().await;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let res = client
+        .post(format!("{}/language", app.base_url))
+        .header("Referer", format!("{}/cards/new?uid=04E1", app.base_url))
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body("lang=de")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 303);
+    assert_eq!(res.headers()["location"], "/cards/new?uid=04E1");
+    let cookie = res.headers()["set-cookie"].to_str().unwrap();
+    assert!(cookie.starts_with("lang=de;"), "{cookie}");
+
+    // The cookie beats the browser's language.
+    let body = client
+        .get(format!("{}/cards/", app.base_url))
+        .header("Cookie", "lang=de")
+        .header("Accept-Language", "en")
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains(">Karten</a>"), "{body}");
+}
+
+#[tokio::test]
+async fn switching_to_unsupported_language_is_rejected() {
+    let app = common::spawn_app().await;
+    let res = reqwest::Client::new()
+        .post(format!("{}/language", app.base_url))
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body("lang=xx")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 400);
+}

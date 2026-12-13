@@ -47,7 +47,7 @@ dev:
     extra=""
     for f in ferrisound.toml .env; do [ -f "$f" ] && extra="$extra --watch $f"; done
     watchexec --restart --clear --stop-timeout 5s --no-vcs-ignore \
-        --watch src --watch templates --watch static --watch migrations \
+        --watch src --watch templates --watch locales --watch static --watch migrations \
         --watch crates --watch Cargo.toml $extra \
         -- cargo run
 

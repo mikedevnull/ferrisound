@@ -6,7 +6,7 @@ use askama::Template;
 use askama_web::WebTemplate;
 
 use super::{routes::ReaderForm, store::Reader, token::ReaderToken};
-use crate::{lyrion::Player, routes::Page};
+use crate::{i18n::I18n, lyrion::Player, routes::Page};
 
 /// A tag reader as shown in the UI.
 pub struct ReaderView {
@@ -135,6 +135,7 @@ impl ReaderState {
 pub struct ReaderIndexPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     pub(crate) readers: Vec<ReaderView>,
 }
 
@@ -144,6 +145,7 @@ pub struct ReaderIndexPage {
 pub struct NewReaderPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     /// Players to choose from, sorted by name.
     pub(crate) players: Vec<Player>,
     /// Lyrion could not be queried; `players` is empty.
@@ -161,6 +163,7 @@ pub struct NewReaderPage {
 pub struct ConfigureReaderPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     /// The reader as currently stored.
     pub(crate) reader: Reader,
     /// Players to choose from, sorted by name.
@@ -190,6 +193,7 @@ impl ConfigureReaderPage {
 pub struct ReaderCreatedPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     pub(crate) label: String,
     pub(crate) token: ReaderToken,
 }
