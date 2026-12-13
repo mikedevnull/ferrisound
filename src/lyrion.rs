@@ -1,13 +1,15 @@
 //! Lyrion Music Server backend.
 //!
 //! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. Players,
-//! artists and playlists can be queried; playback is still a placeholder and will translate
-//! tag actions into `playlistcontrol` / `playlist play` commands for a given
-//! player.
+//! artists and playlists can be queried, and a player can be told to play a
+//! [`PlaybackRef`] (`playlistcontrol cmd:load`), pause and resume.
 
 use std::{cmp::Ordering, fmt, future::Future, time::Duration};
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use serde_aux::prelude::deserialize_bool_from_anything;
 use url::Url;
 
@@ -172,6 +174,25 @@ struct ArtistList {
     artists_loop: Vec<Artist>,
 }
 
+/// What a player is doing, from its `status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlayerMode {
+    Play,
+    Pause,
+    /// Also anything Lyrion reports that isn't `play` or `pause`: better to
+    /// load a card again than to resume something unknown.
+    #[default]
+    #[serde(other)]
+    Stop,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlayerStatus {
+    #[serde(default)]
+    mode: PlayerMode,
+}
+
 /// A player as listed by Lyrion.
 ///
 /// Only the identifying fields are required: the others vary between player
@@ -258,12 +279,31 @@ pub trait LyrionApi {
     /// Saved playlists, naturally sorted by name (at most 1000).
     fn playlists(&self) -> impl Future<Output = Result<Vec<Playlist>, LyrionClientError>> + Send;
 
-    /// Start playback of `playback` on `player`.
+    /// Switch `player` on, replace its queue with `playback` and play it
+    /// from the start.
     fn play(
         &self,
         player: &PlayerId,
         playback: &PlaybackRef,
     ) -> impl Future<Output = Result<(), LyrionClientError>> + Send;
+
+    /// Pause `player`, keeping its queue and position.
+    fn pause(
+        &self,
+        player: &PlayerId,
+    ) -> impl Future<Output = Result<(), LyrionClientError>> + Send;
+
+    /// Continue where `player` was paused.
+    fn resume(
+        &self,
+        player: &PlayerId,
+    ) -> impl Future<Output = Result<(), LyrionClientError>> + Send;
+
+    /// Whether `player` is playing, paused or stopped.
+    fn mode(
+        &self,
+        player: &PlayerId,
+    ) -> impl Future<Output = Result<PlayerMode, LyrionClientError>> + Send;
 }
 
 /// Cheap to clone; clones share the connection pool.
@@ -330,6 +370,15 @@ impl LyrionClient {
             (None, None) => Err(LyrionClientError::MissingResult),
         }
     }
+
+    /// Send a command to `player` whose response carries no data.
+    async fn command(&self, player: &PlayerId, command: &[&str]) -> Result<(), LyrionClientError> {
+        match self.request::<IgnoredAny>(player.as_str(), command).await {
+            // Commands answer with an empty or no `result`; both mean success.
+            Ok(_) | Err(LyrionClientError::MissingResult) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 impl LyrionApi for LyrionClient {
@@ -386,8 +435,27 @@ impl LyrionApi for LyrionClient {
         player: &PlayerId,
         playback: &PlaybackRef,
     ) -> Result<(), LyrionClientError> {
-        tracing::warn!("LyrionClient::play is not implemented yet");
-        Ok(())
+        // Harmless if it is on already. Whether `playlistcontrol` switches a
+        // player on by itself varies, so don't rely on it.
+        self.command(player, &["power", "1"]).await?;
+        self.command(player, &["playlistcontrol", "cmd:load", playback.as_str()])
+            .await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, player), fields(%player), err)]
+    async fn pause(&self, player: &PlayerId) -> Result<(), LyrionClientError> {
+        self.command(player, &["pause", "1"]).await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, player), fields(%player), err)]
+    async fn resume(&self, player: &PlayerId) -> Result<(), LyrionClientError> {
+        self.command(player, &["pause", "0"]).await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, player), fields(%player), err)]
+    async fn mode(&self, player: &PlayerId) -> Result<PlayerMode, LyrionClientError> {
+        let status: PlayerStatus = self.request(player.as_str(), &["status", "-", "1"]).await?;
+        Ok(status.mode)
     }
 }
 
@@ -562,6 +630,94 @@ mod tests {
                 "Ärger",
             ]
         );
+    }
+
+    fn player_request(command: &[&str]) -> Value {
+        json!({"id": 1, "method": "slim.request", "params": ["aa:bb:cc:dd:ee:ff", command]})
+    }
+
+    fn player() -> PlayerId {
+        PlayerId::new("aa:bb:cc:dd:ee:ff")
+    }
+
+    #[tokio::test]
+    async fn play_switches_on_and_loads() {
+        let (client, log) = client_for(StatusCode::OK, json!({"id": 1, "result": {}})).await;
+
+        client
+            .play(&player(), &PlaybackRef::playlist(7))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                player_request(&["power", "1"]),
+                player_request(&["playlistcontrol", "cmd:load", "playlist_id:7"]),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn pauses_and_resumes() {
+        let (client, log) = client_for(StatusCode::OK, json!({"id": 1, "result": {}})).await;
+
+        client.pause(&player()).await.unwrap();
+        client.resume(&player()).await.unwrap();
+
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                player_request(&["pause", "1"]),
+                player_request(&["pause", "0"])
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn command_without_result_succeeds() {
+        let (client, _) = client_for(StatusCode::OK, json!({"id": 1})).await;
+
+        client.pause(&player()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejected_command_is_an_error() {
+        let (client, _) =
+            client_for(StatusCode::OK, json!({"id": 1, "error": "Invalid request"})).await;
+
+        let err = client.pause(&player()).await.unwrap_err();
+        assert!(matches!(err, LyrionClientError::Rpc(_)));
+    }
+
+    #[tokio::test]
+    async fn reads_the_player_mode() {
+        // Shape of a real response, trimmed.
+        let (client, log) = client_for(
+            StatusCode::OK,
+            json!({"id": 1, "result": {
+                "mode": "pause", "power": 1, "player_connected": 1, "time": 12.5,
+                "player_name": "Kitchen", "playlist_tracks": 16, "playlist_cur_index": "3",
+                "playlist mode": "off", "mixer volume": 15
+            }}),
+        )
+        .await;
+
+        assert_eq!(client.mode(&player()).await.unwrap(), PlayerMode::Pause);
+        assert_eq!(
+            log.lock().unwrap()[0],
+            player_request(&["status", "-", "1"])
+        );
+    }
+
+    #[test]
+    fn player_modes() {
+        let mode = |v: Value| serde_json::from_value::<PlayerStatus>(v).unwrap().mode;
+        assert_eq!(mode(json!({"mode": "play"})), PlayerMode::Play);
+        assert_eq!(mode(json!({"mode": "pause"})), PlayerMode::Pause);
+        assert_eq!(mode(json!({"mode": "stop"})), PlayerMode::Stop);
+        assert_eq!(mode(json!({"mode": "rewinding"})), PlayerMode::Stop);
+        assert_eq!(mode(json!({})), PlayerMode::Stop);
     }
 
     #[test]
