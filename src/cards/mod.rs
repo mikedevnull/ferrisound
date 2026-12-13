@@ -1,0 +1,12 @@
+//! Cards: what the server stores about something to play, and the RFID tags
+//! linked to them. See `docs/cards.md`.
+
+mod card;
+mod routes;
+mod store;
+mod uid;
+
+pub use card::{Card, CardId, CardSummary, NewCard, Owner, Pick};
+pub use routes::init_routes;
+pub use store::Cards;
+pub use uid::{InvalidTagUid, TagUid};

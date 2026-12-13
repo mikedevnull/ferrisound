@@ -13,7 +13,7 @@ use actix_web::{
 use serde::Deserialize;
 
 use super::{LiveReaders, Reader, Readers};
-use crate::tags::TagUid;
+use crate::cards::TagUid;
 
 /// A report is a few dozen bytes; anything much larger is a broken reader.
 const MAX_BODY_BYTES: usize = 1024;

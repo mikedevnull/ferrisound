@@ -8,7 +8,7 @@ use askama_web::WebTemplate;
 use super::{routes::ReaderForm, store::Reader, token::ReaderToken};
 use crate::{lyrion::Player, routes::Page};
 
-/// A card reader as shown in the UI.
+/// A tag reader as shown in the UI.
 pub struct ReaderView {
     /// Used in links and as the DOM id (`reader-{id}`) for htmx swaps.
     pub id: String,
@@ -49,16 +49,16 @@ pub enum ReaderState {
         /// `None` if unknown.
         last_seen: Option<String>,
     },
-    /// Connected, no card on the reader.
+    /// Connected, no tag on the reader.
     Idle,
-    /// A known card is on the reader.
+    /// A tag linked to a card is on the reader.
     Active {
         title: String,
         subtitle: String,
         image_url: Option<String>,
     },
-    /// A card that is not configured yet is on the reader.
-    NewCard { uid: String },
+    /// A tag that isn't linked to any card is on the reader.
+    UnknownTag { uid: String },
 }
 
 impl ReaderState {
@@ -67,7 +67,7 @@ impl ReaderState {
             Self::Offline { .. } => "border-error border-dashed",
             Self::Idle => "border-primary/30",
             Self::Active { .. } => "border-primary",
-            Self::NewCard { .. } => "border-secondary",
+            Self::UnknownTag { .. } => "border-secondary",
         }
     }
 
@@ -76,7 +76,7 @@ impl ReaderState {
             Self::Offline { .. } => "status-error",
             Self::Idle => "status-neutral",
             Self::Active { .. } => "status-success",
-            Self::NewCard { .. } => "status-warning",
+            Self::UnknownTag { .. } => "status-warning",
         }
     }
 
@@ -85,7 +85,7 @@ impl ReaderState {
             Self::Offline { .. } => "Offline",
             Self::Idle => "Idle",
             Self::Active { title, .. } => title,
-            Self::NewCard { .. } => "New card detected",
+            Self::UnknownTag { .. } => "Unknown tag",
         }
     }
 
@@ -95,9 +95,9 @@ impl ReaderState {
                 last_seen: Some(last_seen),
             } => format!("Last seen {last_seen}").into(),
             Self::Offline { last_seen: None } => "Not connected".into(),
-            Self::Idle => "Waiting for a card…".into(),
+            Self::Idle => "Waiting for a tag…".into(),
             Self::Active { subtitle, .. } => subtitle.as_str().into(),
-            Self::NewCard { uid } => format!("UID {uid}").into(),
+            Self::UnknownTag { uid } => format!("UID {uid}").into(),
         }
     }
 
@@ -223,28 +223,28 @@ mod tests {
         let html = render(ReaderState::Idle);
         assert!(html.contains("border-primary/30"));
         assert!(html.contains("status-neutral"));
-        assert!(html.contains("Waiting for a card…"));
+        assert!(html.contains("Waiting for a tag…"));
         assert!(!html.contains("<img"));
     }
 
     #[test]
     fn active_with_image() {
         let html = render(ReaderState::Active {
-            title: "Abbey Road".into(),
-            subtitle: "The Beatles".into(),
-            image_url: Some("/covers/abbey.jpg".into()),
+            title: "Morning Mix".into(),
+            subtitle: "Side A".into(),
+            image_url: Some("/covers/mix.jpg".into()),
         });
         assert!(html.contains("status-success"));
-        assert!(html.contains("Abbey Road"));
-        assert!(html.contains("The Beatles"));
-        assert!(html.contains(r#"<img src="/covers/abbey.jpg""#));
+        assert!(html.contains("Morning Mix"));
+        assert!(html.contains("Side A"));
+        assert!(html.contains(r#"<img src="/covers/mix.jpg""#));
     }
 
     #[test]
     fn active_without_image_shows_placeholder() {
         let html = render(ReaderState::Active {
-            title: "Abbey Road".into(),
-            subtitle: "The Beatles".into(),
+            title: "Morning Mix".into(),
+            subtitle: "Side A".into(),
             image_url: None,
         });
         assert!(!html.contains("<img"));
@@ -252,13 +252,13 @@ mod tests {
     }
 
     #[test]
-    fn new_card() {
-        let html = render(ReaderState::NewCard {
+    fn unknown_tag() {
+        let html = render(ReaderState::UnknownTag {
             uid: "04E19C77".into(),
         });
         assert!(html.contains("border-secondary"));
         assert!(html.contains("status-warning"));
-        assert!(html.contains("New card detected"));
+        assert!(html.contains("Unknown tag"));
         assert!(html.contains("UID 04E19C77"));
     }
 

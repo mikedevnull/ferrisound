@@ -6,12 +6,12 @@ use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
 use crate::{
+    cards::Cards,
     config::Settings,
     db,
     lyrion::LyrionClient,
     reader::{LiveReaders, Readers},
     routes,
-    tags::Tags,
 };
 
 /// Shared state handed to every handler.
@@ -43,7 +43,7 @@ impl Application {
     pub async fn build(settings: Settings) -> anyhow::Result<Self> {
         let pool = db::connect(&settings.database).await?;
         let readers = Data::new(Readers::new(pool.clone()));
-        let tags = Data::new(Tags::new(pool.clone()));
+        let cards = Data::new(Cards::new(pool.clone()));
         // One instance for all workers, so they share what readers report.
         let live = Data::new(LiveReaders::new());
         let state = AppState { db: pool };
@@ -64,7 +64,7 @@ impl Application {
                 .app_data(data.clone())
                 .app_data(lyrion.clone())
                 .app_data(readers.clone())
-                .app_data(tags.clone())
+                .app_data(cards.clone())
                 .app_data(live.clone())
                 .configure(routes::init_routes)
         })

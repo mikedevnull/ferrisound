@@ -281,17 +281,17 @@ async fn reports_show_on_the_reader_status() {
     // Without Content-Type, as some small HTTP clients send it.
     let res = report(&app, Some(&auth), r#"{"tag": null}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
-    assert!(status(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a tag"));
 
     let res = report(&app, Some(&auth), r#"{"tag": "04:e1:9c:77", "extra": 1}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
     let body = status(&app, &id).await;
-    assert!(body.contains("New card detected"), "{body}");
+    assert!(body.contains("Unknown tag"), "{body}");
     assert!(body.contains("UID 04E19C77"), "{body}");
 
     // The scheme is case-insensitive.
     report(&app, Some(&format!("bearer {token}")), r#"{"tag": null}"#).await;
-    assert!(status(&app, &id).await.contains("Waiting for a card"));
+    assert!(status(&app, &id).await.contains("Waiting for a tag"));
 }
 
 #[tokio::test]

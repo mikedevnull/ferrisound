@@ -11,7 +11,7 @@ use std::{
 };
 
 use super::ReaderId;
-use crate::tags::TagUid;
+use crate::cards::TagUid;
 
 /// A reader is shown as offline when it hasn't reported for this long:
 /// three missed reports at the protocol's 30 second interval.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM card_tag WHERE uid = ? AND card_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "170811b94ba5d763614261c3b32001dbbd131e03fc6b39ba782a51e980e2e0d0"
+}

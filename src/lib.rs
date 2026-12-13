@@ -4,6 +4,7 @@
 //! library so integration tests can spin up a real server.
 
 mod assets;
+pub mod cards;
 pub mod config;
 pub mod db;
 mod error;
@@ -11,7 +12,6 @@ pub mod lyrion;
 pub mod reader;
 mod routes;
 pub mod server;
-pub mod tags;
 pub mod telemetry;
 
 pub use config::Settings;

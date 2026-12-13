@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: CardId\", c.title, c.subtitle, c.image_url,\n                      COUNT(t.uid) AS \"tag_count!: i64\"\n               FROM card c LEFT JOIN card_tag t ON t.card_id = c.id\n               GROUP BY c.id\n               ORDER BY c.title COLLATE NOCASE, c.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: CardId",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "subtitle",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "subtitle"
+          }
+        }
+      },
+      {
+        "name": "image_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "image_url"
+          }
+        }
+      },
+      {
+        "name": "tag_count!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "7c74b2f9b5fa9ffaa69a40fb842a35d342bdc2e4861ac59ac3ef0a4245fc927a"
+}

@@ -1,91 +1,79 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: TagId\", uid AS \"uid: TagUid\", title, subtitle, image_url,\n                      playback_ref AS \"playback_ref: PlaybackRef\",\n                      created_at AS \"created_at: PrimitiveDateTime\"\n               FROM tag",
+  "query": "SELECT c.id AS \"id: CardId\", c.title, c.subtitle, c.image_url,\n                      c.playback_ref AS \"playback_ref: PlaybackRef\",\n                      c.created_at AS \"created_at: PrimitiveDateTime\"\n               FROM card c JOIN card_tag t ON t.card_id = c.id\n               WHERE t.uid = ?",
   "describe": {
     "columns": [
       {
-        "name": "id: TagId",
+        "name": "id: CardId",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "id"
           }
         }
       },
       {
-        "name": "uid: TagUid",
+        "name": "title",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
-            "name": "uid"
-          }
-        }
-      },
-      {
-        "name": "title",
-        "ordinal": 2,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "title"
           }
         }
       },
       {
         "name": "subtitle",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "subtitle"
           }
         }
       },
       {
         "name": "image_url",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "image_url"
           }
         }
       },
       {
         "name": "playback_ref: PlaybackRef",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "playback_ref"
           }
         }
       },
       {
         "name": "created_at: PrimitiveDateTime",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "tag",
+            "table": "card",
             "name": "created_at"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
-      false,
       false,
       false,
       true,
@@ -94,5 +82,5 @@
       false
     ]
   },
-  "hash": "7e11b7d2604f9c43eec7ec59aa05ef05c82ced408978d1570017f4ee17859015"
+  "hash": "913c8096ef26ce001423c9f10d6d14326b024cc66342ffd34bc8eb26a3356a29"
 }
