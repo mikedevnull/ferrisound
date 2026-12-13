@@ -2,8 +2,10 @@
 //! linked to them. See `docs/cards.md`.
 
 mod card;
+mod form;
 mod routes;
 mod store;
+mod templates;
 mod uid;
 
 pub use card::{Card, CardId, CardSummary, NewCard, Owner, Pick, placeholder_image};

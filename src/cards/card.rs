@@ -47,7 +47,8 @@ impl std::str::FromStr for CardId {
 }
 
 /// Bundled images for cards without one of their own, see `assets/public/`.
-const PLACEHOLDER_IMAGES: [&str; 2] = ["/card-placeholder-1.webp", "/card-placeholder-2.webp"];
+pub(crate) const PLACEHOLDER_IMAGES: [&str; 2] =
+    ["/card-placeholder-1.webp", "/card-placeholder-2.webp"];
 
 /// The placeholder image for a card without an image. Derived from the id, so
 /// a card always shows the same one and a grid of cards doesn't look all alike.

@@ -373,3 +373,146 @@ async fn cards_page_lists_cards_sorted_by_title() {
     assert!(body.contains(&format!(r#"href="/cards/{morning}""#)));
     assert!(body.contains(r#"src="/card-placeholder-"#));
 }
+
+/// A POST with a form body that doesn't follow redirects, to check where they lead.
+async fn post_form_no_redirect(app: &common::TestApp, path: &str, body: &str) -> reqwest::Response {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .post(format!("{}{path}", app.base_url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body.to_owned())
+        .send()
+        .await
+        .unwrap()
+}
+
+/// The id of the card a `303` leads to.
+fn created_card_id(res: &reqwest::Response) -> ferrisound::cards::CardId {
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    let location = res.headers()["location"].to_str().unwrap();
+    location
+        .strip_prefix("/cards/")
+        .expect("redirects to the card")
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn creating_a_card_without_a_tag() {
+    let app = common::spawn_app().await;
+    let res = post_form_no_redirect(
+        &app,
+        "/cards",
+        "title=+Morning+Mix+&subtitle=&image_url=&playback_ref=playlist_id%3A7&uid=",
+    )
+    .await;
+    let id = created_card_id(&res);
+
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.title, "Morning Mix");
+    assert_eq!(card.subtitle, None);
+    assert_eq!(card.playback_ref.as_str(), "playlist_id:7");
+    assert!(app.cards.tags(id).await.unwrap().is_empty());
+
+    let body = get(&app, &format!("/cards/{id}"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("Morning Mix"), "{body}");
+}
+
+#[tokio::test]
+async fn creating_a_card_links_the_tag() {
+    let app = common::spawn_app().await;
+    let res = post_form_no_redirect(
+        &app,
+        "/cards",
+        "title=Morning+Mix&playback_ref=playlist_id%3A7&uid=04%3Ae1",
+    )
+    .await;
+    let id = created_card_id(&res);
+
+    assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
+    let body = get(&app, &format!("/cards/{id}"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("04E1"), "{body}");
+}
+
+#[tokio::test]
+async fn creating_a_card_with_invalid_input_keeps_the_values() {
+    let app = common::spawn_app().await;
+    for (input, kept) in [
+        (
+            "title=++&subtitle=Side+A&playback_ref=playlist_id%3A7",
+            r#"value="Side A""#,
+        ),
+        (
+            "title=Mix&image_url=javascript%3Ax&playback_ref=playlist_id%3A7",
+            r#"value="javascript:x""#,
+        ),
+        (
+            "title=Mix&playback_ref=playlist_id%3A7&uid=nope",
+            r#"value="nope""#,
+        ),
+        ("title=Mix&playback_ref=", r#"value="Mix""#),
+    ] {
+        let res = post_form_no_redirect(&app, "/cards", input).await;
+        assert_eq!(
+            res.status(),
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            "{input}"
+        );
+        let body = res.text().await.unwrap();
+        assert!(body.contains("alert-error"), "{input}");
+        assert!(body.contains(kept), "{input}: {body}");
+    }
+    assert!(app.cards.list().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn create_flow_pages_render() {
+    // Lyrion is unreachable here; the picker's content is covered by unit tests.
+    let app = common::spawn_app().await;
+    let body = get(&app, "/cards/new?uid=04E1").await.text().await.unwrap();
+    assert!(body.contains("alert-warning"), "{body}");
+
+    let res = get(&app, "/cards/new?uid=nope").await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let res = get(
+        &app,
+        "/cards/new/form?playback_ref=playlist_id%3A7&title=Morning+Mix&uid=04E1",
+    )
+    .await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(body.contains(r#"value="Morning Mix""#), "{body}");
+    assert!(body.contains("will be linked"), "{body}");
+
+    // Without a pick, back to the picker.
+    let res = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(format!("{}/cards/new/form?uid=04E1", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()["location"], "/cards/new?uid=04E1");
+}
+
+#[tokio::test]
+async fn unknown_card_is_not_found() {
+    let app = common::spawn_app().await;
+    for id in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let res = get(&app, &format!("/cards/{id}")).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}");
+    }
+}
