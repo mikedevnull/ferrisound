@@ -10,58 +10,8 @@
 
 mod common;
 
-use actix_web::{App, HttpResponse, HttpServer, dev::ServerHandle, web};
 use playwright_rs::{Playwright, expect, expect_page};
-use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-
-/// Answers `players` with two players and `playlists` with three playlists.
-struct FakeLyrion {
-    url: String,
-    handle: ServerHandle,
-}
-
-/// The fake Lyrion's answer to a JSON-RPC request.
-fn fake_lyrion_result(request: &Value) -> Value {
-    match request["params"][1][0].as_str() {
-        Some("players") => json!({ "players_loop": [
-            { "playerid": "aa:aa", "name": "Kitchen speaker", "connected": 1 },
-            { "playerid": "bb:bb", "name": "Attic speaker", "connected": 1 },
-        ] }),
-        Some("playlists") => json!({ "count": 3, "playlists_loop": [
-            { "id": 16500, "playlist": "Morning Mix" },
-            { "id": 16504, "playlist": "Bedtime Story 16" },
-            { "id": 16505, "playlist": "Bedtime Story 3" },
-        ] }),
-        _ => json!({}),
-    }
-}
-
-impl FakeLyrion {
-    fn spawn() -> std::io::Result<Self> {
-        let server = HttpServer::new(|| {
-            App::new().route(
-                "/jsonrpc.js",
-                web::post().to(|request: web::Json<Value>| async move {
-                    HttpResponse::Ok().json(json!({ "result": fake_lyrion_result(&request) }))
-                }),
-            )
-        })
-        .workers(1)
-        .disable_signals()
-        .bind(("127.0.0.1", 0))?;
-        let url = format!("http://{}", server.addrs()[0]);
-        let server = server.run();
-        let handle = server.handle();
-        tokio::spawn(server);
-        Ok(Self { url, handle })
-    }
-
-    /// Make Lyrion unreachable.
-    async fn stop(self) {
-        self.handle.stop(false).await;
-    }
-}
 
 #[tokio::test]
 async fn navbar_navigation_with_scripts_loaded() -> Result<(), Box<dyn std::error::Error>> {
@@ -98,7 +48,7 @@ async fn navbar_navigation_with_scripts_loaded() -> Result<(), Box<dyn std::erro
 
 #[tokio::test]
 async fn reader_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
-    let lyrion = FakeLyrion::spawn()?;
+    let lyrion = common::FakeLyrion::spawn()?;
     let app = common::spawn_app_with_lyrion(&lyrion.url).await;
     let list_url = format!("{}/readers/", app.base_url);
 
@@ -210,7 +160,7 @@ async fn kitchen_reader_with_unknown_tag(
 
 #[tokio::test]
 async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
-    let lyrion = FakeLyrion::spawn()?;
+    let lyrion = common::FakeLyrion::spawn()?;
     let app = common::spawn_app_with_lyrion(&lyrion.url).await;
     kitchen_reader_with_unknown_tag(&app).await?;
 

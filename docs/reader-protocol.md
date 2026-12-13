@@ -3,8 +3,8 @@
 How a tag reader talks to the ferrisound server. Read this if you want to build
 a reader, for example with an ESP32 and an RFID module.
 
-> **Status:** The server accepts reports and shows them in the web interface,
-> but doesn't play anything yet.
+> **Status:** Implemented. Putting a linked tag on a reader plays its card,
+> taking it off pauses.
 
 ## Overview
 
@@ -120,8 +120,9 @@ The server compares each report with the previous one from the same reader:
 | Tag A | No tag | A was removed |
 | No tag | No tag | None |
 
-What happens on each event, for example whether removing a tag stops or pauses
-the music, is configured on the server and isn't part of this protocol.
+What happens on each event is up to the server and isn't part of this
+protocol. Currently an inserted tag plays its card and a removed tag pauses it,
+see [cards](cards.md#playing).
 
 The server keeps this state in memory only. If it restarts while a tag is on the
 reader, there is no event until the tag changes. A restart of the reader causes

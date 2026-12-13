@@ -938,3 +938,65 @@ async fn unknown_done_values_show_no_notice() {
         );
     }
 }
+
+// ---- playback ---------------------------------------------------------------
+
+/// A card playing playlist 7 with tag `04E1` linked, and a reader on player
+/// `aa:bb` with no tag on it yet. Returns the reader's `Authorization` header.
+async fn card_and_reader(app: &common::TestApp) -> String {
+    let card = app.create_card("Bedtime Story 7", None).await;
+    let uid = "04E1".parse().unwrap();
+    assert!(app.cards.link(card, &uid).await.unwrap());
+    let (_, token) = create_reader_with_token(app).await;
+    let auth = format!("Bearer {token}");
+    // The first report after a server start is only remembered, see the protocol.
+    report(app, Some(&auth), r#"{"tag": null}"#).await;
+    auth
+}
+
+#[tokio::test]
+async fn tags_play_pause_and_resume_their_card() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let auth = card_and_reader(&app).await;
+
+    // An unknown tag plays nothing: the first commands are for the linked one.
+    report(&app, Some(&auth), r#"{"tag": "FF"}"#).await;
+    let res = report(&app, Some(&auth), r#"{"tag": "04:e1"}"#).await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    assert_eq!(
+        lyrion.wait_for_commands("aa:bb", 2).await,
+        ["power 1", "playlistcontrol cmd:load playlist_id:7"]
+    );
+
+    report(&app, Some(&auth), r#"{"tag": null}"#).await;
+    assert_eq!(lyrion.wait_for_commands("aa:bb", 3).await[2], "pause 1");
+
+    report(&app, Some(&auth), r#"{"tag": "04E1"}"#).await;
+    assert_eq!(
+        lyrion.wait_for_commands("aa:bb", 5).await[3..],
+        ["status - 1", "pause 0"]
+    );
+}
+
+#[tokio::test]
+async fn reports_are_answered_without_waiting_for_lyrion() {
+    let lyrion = common::FakeLyrion::spawn_with_delay(std::time::Duration::from_secs(5)).unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let auth = card_and_reader(&app).await;
+
+    let started = std::time::Instant::now();
+    let res = report(&app, Some(&auth), r#"{"tag": "04E1"}"#).await;
+
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn reports_are_accepted_while_lyrion_is_unreachable() {
+    let app = common::spawn_app().await;
+    let auth = card_and_reader(&app).await;
+
+    let res = report(&app, Some(&auth), r#"{"tag": "04E1"}"#).await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+}

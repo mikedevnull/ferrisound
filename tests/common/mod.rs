@@ -1,3 +1,6 @@
+mod fake_lyrion;
+
+pub use fake_lyrion::FakeLyrion;
 use ferrisound::{
     Application, Settings,
     cards::{CardId, Cards, NewCard},

@@ -6,8 +6,8 @@
 <p align="center"><em>Tap a tag. Hear your music.</em></p>
 
 > [!WARNING]
-> Ferrisound does not work yet. Not a little, not at all. If you tap a tag today, you will hear silence.
-> The project is under heavy construction, and you can't use it for anything right now.
+> Ferrisound is at an early stage. Putting a tag on a reader plays a Lyrion playlist now, but that is about it.
+> The project is under heavy construction, and things will change and break without notice.
 > Please wait for the first release with a proper version number. Until then, you're welcome to look around and read the code.
 > Thanks for stopping by, and see you at the first release!
 
@@ -71,7 +71,8 @@ src/
   telemetry.rs   tracing setup (pretty / json)
   db.rs          SQLite pool + embedded migrations
   server.rs      Application (bind, state, HttpServer)
-  lyrion.rs      Lyrion JSON-RPC client (playback still a stub)
+  lyrion.rs      Lyrion JSON-RPC client
+  playback.rs    plays, pauses and resumes cards as tags come and go
   routes.rs      top-level routes, navbar pages
   assets.rs      embedded static assets
   reader/        tag readers: config, tokens, the reader API, live state
