@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use actix_web::{
     CustomizeResponder, Either, HttpResponse, Responder,
     http::StatusCode,
@@ -9,11 +11,16 @@ use super::{
     Card, CardId, Cards, Pick, TagUid,
     card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
-    templates::{CardPage, CardsPage, NewCardPage, PickTarget, PickerPage, new_card_picker_url},
+    on_readers::tags_on_readers,
+    templates::{
+        CardPage, CardTags, CardTagsPartial, CardsPage, NewCardPage, PickTarget, PickerPage,
+        new_card_picker_url,
+    },
 };
 use crate::{
     error::WebError,
     lyrion::{LyrionApi, LyrionClient, PlaybackRef},
+    reader::{LiveReaders, Readers},
     routes::Page,
 };
 
@@ -155,14 +162,20 @@ async fn find_card(cards: &Cards, id: &str) -> Result<Card, WebError> {
     cards.get(parse_id(id)?).await?.ok_or(WebError::NotFound)
 }
 
-async fn card_page(
+/// The tags section of a card's page.
+async fn card_tags(
+    card_id: CardId,
     cards: &Cards,
-    card: Card,
-    form: CardForm,
-    error: Option<&'static str>,
-) -> Result<CardPage, WebError> {
-    let tags = cards.tags(card.id).await?;
-    Ok(CardPage {
+    readers: &Readers,
+    live: &LiveReaders,
+) -> Result<CardTags, WebError> {
+    let linked = cards.tags(card_id).await?;
+    let on_readers = tags_on_readers(readers, live, cards, Instant::now()).await?;
+    Ok(CardTags::new(card_id, linked, on_readers))
+}
+
+fn card_page(card: Card, form: CardForm, error: Option<&'static str>, tags: CardTags) -> CardPage {
+    CardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
         placeholder: placeholder_image(&card.id),
@@ -171,14 +184,20 @@ async fn card_page(
         error,
         tags,
         max_title_chars: MAX_TITLE_CHARS,
-    })
+    }
 }
 
 /// A card's page: edit it, change what it plays, delete it.
-async fn show_card(id: Path<String>, cards: Data<Cards>) -> Result<CardPage, WebError> {
+async fn show_card(
+    id: Path<String>,
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<CardPage, WebError> {
     let card = find_card(&cards, &id).await?;
     let form = CardForm::from_card(&card);
-    card_page(&cards, card, form, None).await
+    let tags = card_tags(card.id, &cards, &readers, &live).await?;
+    Ok(card_page(card, form, None, tags))
 }
 
 /// Save a card's title, subtitle and image, then show it again. Invalid input
@@ -187,13 +206,16 @@ async fn update_card(
     id: Path<String>,
     form: Form<CardForm>,
     cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
 ) -> Result<Either<Redirect, CustomizeResponder<CardPage>>, WebError> {
     let card = find_card(&cards, &id).await?;
     let form = form.into_inner();
     let details = match form.validate_details() {
         Ok(details) => details,
         Err(error) => {
-            let page = card_page(&cards, card, form, Some(error)).await?;
+            let tags = card_tags(card.id, &cards, &readers, &live).await?;
+            let page = card_page(card, form, Some(error), tags);
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -255,6 +277,66 @@ async fn delete_card(id: Path<String>, cards: Data<Cards>) -> Result<HttpRespons
         .finish())
 }
 
+/// htmx partial: the tags section of a card's page.
+async fn show_card_tags(
+    id: Path<String>,
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<CardTagsPartial, WebError> {
+    let card = find_card(&cards, &id).await?;
+    Ok(CardTagsPartial {
+        tags: card_tags(card.id, &cards, &readers, &live).await?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkForm {
+    uid: String,
+}
+
+fn parse_uid(uid: &str) -> Result<TagUid, WebError> {
+    uid.parse()
+        .map_err(|_| WebError::BadRequest("invalid tag UID"))
+}
+
+/// Link a tag to the card, moving it from another card if necessary.
+/// Responds with the updated tags section.
+async fn link_tag(
+    id: Path<String>,
+    form: Form<LinkForm>,
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<CardTagsPartial, WebError> {
+    let card = find_card(&cards, &id).await?;
+    let uid = parse_uid(&form.uid)?;
+    if !cards.link(card.id, &uid).await? {
+        // Deleted meanwhile.
+        return Err(WebError::NotFound);
+    }
+    Ok(CardTagsPartial {
+        tags: card_tags(card.id, &cards, &readers, &live).await?,
+    })
+}
+
+/// Unlink a tag from the card. Responds with the updated tags section.
+/// Succeeds if the tag isn't linked to it (anymore).
+async fn unlink_tag(
+    path: Path<(String, String)>,
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<CardTagsPartial, WebError> {
+    let (id, uid) = path.into_inner();
+    let card = find_card(&cards, &id).await?;
+    let uid = parse_uid(&uid)?;
+    cards.unlink(card.id, &uid).await?;
+    Ok(CardTagsPartial {
+        tags: card_tags(card.id, &cards, &readers, &live).await?,
+    })
+}
+
 pub fn init_routes(config: &mut ServiceConfig) {
     config.route("/cards", web::post().to(create_card)).service(
         web::scope("/cards")
@@ -266,7 +348,10 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/{id}", web::post().to(update_card))
             .route("/{id}", web::delete().to(delete_card))
             .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
-            .route("/{id}/playback", web::post().to(update_playback)),
+            .route("/{id}/playback", web::post().to(update_playback))
+            .route("/{id}/tags", web::get().to(show_card_tags))
+            .route("/{id}/tags", web::post().to(link_tag))
+            .route("/{id}/tags/{uid}", web::delete().to(unlink_tag)),
     );
 }
 
@@ -401,11 +486,8 @@ mod tests {
         let confirmation = async || {
             let card = cards.get(id).await.unwrap().unwrap();
             let form = CardForm::from_card(&card);
-            let html = card_page(&cards, card, form, None)
-                .await
-                .unwrap()
-                .render()
-                .unwrap();
+            let tags = CardTags::new(id, cards.tags(id).await.unwrap(), vec![]);
+            let html = card_page(card, form, None, tags).render().unwrap();
             let (_, rest) = html.split_once("hx-confirm=\"").unwrap();
             rest.split_once('"').unwrap().0.to_owned()
         };

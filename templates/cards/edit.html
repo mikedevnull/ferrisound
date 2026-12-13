@@ -22,18 +22,7 @@
     </form>
   </div>
 
-  <section id="card-tags" class="card card-border">
-    <div class="card-body gap-2">
-      <h2 class="card-title text-base">Tags</h2>
-      {% if tags.is_empty() %}
-      <p class="text-sm opacity-60">No tags linked.</p>
-      {% else %}
-      <ul class="flex flex-wrap gap-2">
-        {% for uid in tags %}<li class="badge badge-outline font-mono">{{ uid }}</li>{% endfor %}
-      </ul>
-      {% endif %}
-    </div>
-  </section>
+  {% include "cards/_tags.html" %}
 
   <div class="flex justify-end">
     <button type="button" class="btn btn-error btn-outline" hx-delete="/cards/{{ card.id }}"

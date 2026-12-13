@@ -4,7 +4,7 @@ use askama::Template;
 use askama_web::WebTemplate;
 use url::form_urlencoded;
 
-use super::{Card, CardId, CardSummary, Pick, TagUid, form::CardForm};
+use super::{Card, CardId, CardSummary, Pick, TagUid, form::CardForm, on_readers::TagOnReader};
 use crate::routes::Page;
 
 /// All cards as a grid.
@@ -114,18 +114,109 @@ pub struct CardPage {
     pub(crate) error: Option<&'static str>,
     /// Shown while the image URL is empty.
     pub(crate) placeholder: &'static str,
-    /// Linked tags, ordered by UID.
-    pub(crate) tags: Vec<TagUid>,
+    pub(crate) tags: CardTags,
     pub(crate) max_title_chars: usize,
 }
 
 impl CardPage {
     /// The question before deleting the card.
     fn delete_confirmation(&self) -> String {
-        match self.tags.len() {
+        match self.tags.linked.len() {
             0 => "Delete this card?".into(),
             1 => "Delete this card? 1 linked tag will be unlinked.".into(),
             n => format!("Delete this card? {n} linked tags will be unlinked."),
         }
+    }
+}
+
+/// A tag linked to the card.
+pub struct LinkedTag {
+    pub uid: TagUid,
+    /// The label of the reader it is on right now, if any.
+    pub reader: Option<String>,
+}
+
+/// The tags section of a card's page.
+pub struct CardTags {
+    pub card_id: CardId,
+    /// Ordered by UID.
+    pub linked: Vec<LinkedTag>,
+    /// Tags on readers right now that aren't linked to this card: unknown, or
+    /// linked to another card.
+    pub others: Vec<TagOnReader>,
+}
+
+impl CardTags {
+    pub fn new(card_id: CardId, linked: Vec<TagUid>, on_readers: Vec<TagOnReader>) -> Self {
+        let reader_of = |uid: &TagUid| {
+            on_readers
+                .iter()
+                .find(|tag| &tag.uid == uid)
+                .map(|tag| tag.reader.clone())
+        };
+        let linked = linked
+            .into_iter()
+            .map(|uid| LinkedTag {
+                reader: reader_of(&uid),
+                uid,
+            })
+            .collect();
+        let others = on_readers
+            .into_iter()
+            .filter(|tag| tag.owner.as_ref().is_none_or(|owner| owner.id != card_id))
+            .collect();
+        Self {
+            card_id,
+            linked,
+            others,
+        }
+    }
+}
+
+/// htmx partial: the tags section of a card's page, swappable via `#card-tags`.
+#[derive(Template, WebTemplate)]
+#[template(path = "cards/tags.html")]
+pub struct CardTagsPartial {
+    pub tags: CardTags,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::Owner;
+
+    fn uid(s: &str) -> TagUid {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn card_tags_split_linked_from_other_tags_on_readers() {
+        let (this, other) = (CardId::new(), CardId::new());
+        let on_reader = |reader: &str, tag: &str, owner: Option<CardId>| TagOnReader {
+            reader: reader.into(),
+            uid: uid(tag),
+            owner: owner.map(|id| Owner {
+                id,
+                title: "Some card".into(),
+            }),
+        };
+        let tags = CardTags::new(
+            this,
+            vec![uid("01"), uid("02")],
+            vec![
+                on_reader("Attic", "03", None),
+                on_reader("Den", "04", Some(other)),
+                on_reader("Kitchen", "01", Some(this)),
+            ],
+        );
+
+        let linked: Vec<_> = tags
+            .linked
+            .iter()
+            .map(|t| (t.uid.as_str(), t.reader.as_deref()))
+            .collect();
+        assert_eq!(linked, [("01", Some("Kitchen")), ("02", None)]);
+        let others: Vec<_> = tags.others.iter().map(|t| t.uid.as_str()).collect();
+        assert_eq!(others, ["03", "04"]);
     }
 }

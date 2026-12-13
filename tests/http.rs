@@ -652,3 +652,158 @@ async fn deleting_a_card_unlinks_its_tags() {
     let owner = app.cards.find_by_uid(&"04E1".parse().unwrap()).await;
     assert_eq!(owner.unwrap(), None);
 }
+
+/// Create a reader with this label, put `tag` on it, and return its token.
+async fn reader_with_tag(app: &common::TestApp, label: &str, tag: &str) -> String {
+    let body = format!("label={label}&player_id=aa%3Abb");
+    let page = reqwest::Client::new()
+        .post(format!("{}/readers/", app.base_url))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let (_, rest) = page.split_once(r#"value="fs_"#).expect("token is shown");
+    let token = format!("fs_{}", rest.split_once('"').unwrap().0);
+    let res = report(
+        app,
+        Some(&format!("Bearer {token}")),
+        &format!(r#"{{"tag": "{tag}"}}"#),
+    )
+    .await;
+    assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+    token
+}
+
+async fn card_tags(app: &common::TestApp, id: ferrisound::cards::CardId) -> String {
+    let res = get(app, &format!("/cards/{id}/tags")).await;
+    assert!(res.status().is_success());
+    res.text().await.unwrap()
+}
+
+async fn link(
+    app: &common::TestApp,
+    id: ferrisound::cards::CardId,
+    uid: &str,
+) -> reqwest::Response {
+    post_form_no_redirect(app, &format!("/cards/{id}/tags"), &format!("uid={uid}")).await
+}
+
+#[tokio::test]
+async fn linking_a_tag_on_a_reader() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    assert!(
+        card_tags(&app, id)
+            .await
+            .contains("Put a tag on a reader to link it.")
+    );
+
+    reader_with_tag(&app, "Kitchen", "04:e1").await;
+    let body = card_tags(&app, id).await;
+    assert!(body.contains("Unknown tag"), "{body}");
+    assert!(body.contains("on Kitchen"), "{body}");
+    assert!(body.contains(">Link<"), "{body}");
+    assert!(body.contains(r#"hx-trigger="every 3s""#));
+
+    let res = link(&app, id, "04E1").await;
+    assert!(res.status().is_success());
+    let body = res.text().await.unwrap();
+    assert!(
+        body.contains(&format!(r#"hx-delete="/cards/{id}/tags/04E1""#)),
+        "{body}"
+    );
+    assert!(body.contains("Put a tag on a reader to link it."), "{body}");
+    assert_eq!(app.cards.tags(id).await.unwrap(), ["04E1".parse().unwrap()]);
+
+    // The reader now shows the card.
+    let list = get(&app, "/readers/").await.text().await.unwrap();
+    assert!(list.contains("Morning Mix"), "{list}");
+}
+
+#[tokio::test]
+async fn moving_a_tag_from_another_card() {
+    let app = common::spawn_app().await;
+    let old = app.create_card("Bedtime Story 3", None).await;
+    let new = app.create_card("Morning Mix", None).await;
+    app.cards.link(old, &"04E1".parse().unwrap()).await.unwrap();
+    reader_with_tag(&app, "Kitchen", "04E1").await;
+
+    let body = card_tags(&app, new).await;
+    assert!(body.contains("belongs to"), "{body}");
+    assert!(body.contains("Bedtime Story 3"), "{body}");
+    assert!(body.contains(">Move here<"), "{body}");
+    assert!(body.contains("hx-confirm="), "{body}");
+    // On its own card, the tag is linked and on the reader.
+    let body = card_tags(&app, old).await;
+    assert!(body.contains("on Kitchen"), "{body}");
+    assert!(!body.contains("Move here"), "{body}");
+
+    assert!(link(&app, new, "04E1").await.status().is_success());
+
+    assert!(app.cards.tags(old).await.unwrap().is_empty());
+    assert_eq!(
+        app.cards.tags(new).await.unwrap(),
+        ["04E1".parse().unwrap()]
+    );
+}
+
+#[tokio::test]
+async fn unlinking_a_tag() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    app.cards.link(id, &"04E1".parse().unwrap()).await.unwrap();
+
+    // Twice: the second time, it is already unlinked, which is just as good.
+    for _ in 0..2 {
+        let res = reqwest::Client::new()
+            .delete(format!("{}/cards/{id}/tags/04E1", app.base_url))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+        assert!(res.text().await.unwrap().contains("No tags linked yet."));
+    }
+    assert!(app.cards.tags(id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn linking_needs_a_card_and_a_valid_uid() {
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    let client = reqwest::Client::new();
+
+    assert_eq!(
+        link(&app, id, "nope").await.status(),
+        reqwest::StatusCode::BAD_REQUEST
+    );
+    let res = client
+        .delete(format!("{}/cards/{id}/tags/nope", app.base_url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    for unknown in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let res = get(&app, &format!("/cards/{unknown}/tags")).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+        let res = post_form_no_redirect(&app, &format!("/cards/{unknown}/tags"), "uid=04E1").await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+        let res = client
+            .delete(format!("{}/cards/{unknown}/tags/04E1", app.base_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{unknown}");
+    }
+    assert!(
+        app.cards
+            .find_by_uid(&"04E1".parse().unwrap())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

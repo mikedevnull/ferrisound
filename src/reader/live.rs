@@ -95,6 +95,14 @@ impl LiveReaders {
         self.lock().get(&id).cloned()
     }
 
+    /// The last reports of all readers that reported since the server started.
+    pub fn all(&self) -> Vec<(ReaderId, LiveState)> {
+        self.lock()
+            .iter()
+            .map(|(id, state)| (*id, state.clone()))
+            .collect()
+    }
+
     /// Forget a reader, e.g. because it was deleted.
     pub fn remove(&self, id: ReaderId) {
         self.lock().remove(&id);
@@ -174,6 +182,23 @@ mod tests {
 
         assert_eq!(live.get(id), None);
         assert_eq!(live.report(id, Some(uid("0A")), now), None);
+    }
+
+    #[test]
+    fn all_returns_every_report() {
+        let live = LiveReaders::new();
+        let (kitchen, attic) = (ReaderId::new(), ReaderId::new());
+        let now = Instant::now();
+        assert!(live.all().is_empty());
+
+        live.report(kitchen, Some(uid("0A")), now);
+        live.report(attic, None, now);
+
+        let mut all = live.all();
+        all.sort_by_key(|(id, _)| *id == attic);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0], (kitchen, live.get(kitchen).unwrap()));
+        assert_eq!(all[1].1.tag, None);
     }
 
     #[test]
