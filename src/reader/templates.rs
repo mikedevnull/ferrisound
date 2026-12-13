@@ -112,6 +112,14 @@ impl ReaderState {
         }
     }
 
+    /// The UID of an unknown tag on the reader, for creating a card for it.
+    pub fn unknown_uid(&self) -> Option<&str> {
+        match self {
+            Self::UnknownTag { uid } => Some(uid),
+            _ => None,
+        }
+    }
+
     /// The UID of the linked tag on the reader, shown under the card title.
     pub fn active_uid(&self) -> Option<&str> {
         match self {
@@ -266,6 +274,7 @@ mod tests {
         assert!(html.contains("border-secondary"));
         assert!(html.contains("status-warning"));
         assert!(html.contains("Unknown tag"));
+        assert!(html.contains(r#"href="/cards/new?uid=04E19C77""#), "{html}");
         assert!(html.contains("UID 04E19C77"));
     }
 

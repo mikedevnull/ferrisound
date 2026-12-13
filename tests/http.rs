@@ -807,3 +807,79 @@ async fn linking_needs_a_card_and_a_valid_uid() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn unknown_tags_on_readers_are_offered_on_the_cards_page() {
+    let app = common::spawn_app().await;
+    let unknown = async || get(&app, "/cards/unknown-tags").await.text().await.unwrap();
+    let partial = unknown().await;
+    assert!(!partial.contains("Unknown tag"), "{partial}");
+    assert!(
+        partial.contains(r#"hx-trigger="every 3s""#),
+        "keeps polling"
+    );
+
+    reader_with_tag(&app, "Kitchen", "04E1").await;
+    // A linked tag on another reader isn't offered.
+    let id = app.create_card("Morning Mix", None).await;
+    app.cards.link(id, &"04E2".parse().unwrap()).await.unwrap();
+    reader_with_tag(&app, "Attic", "04E2").await;
+
+    for body in [
+        unknown().await,
+        get(&app, "/cards/").await.text().await.unwrap(),
+    ] {
+        assert!(body.contains("Unknown tag"), "{body}");
+        assert!(body.contains("04E1") && body.contains("Kitchen"), "{body}");
+        assert!(body.contains(r#"href="/cards/new?uid=04E1""#), "{body}");
+        assert!(body.contains(r#"href="/cards/link/04E1""#), "{body}");
+        assert!(!body.contains("04E2"), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn linking_an_unknown_tag_to_an_existing_card() {
+    let app = common::spawn_app().await;
+    let mix = app.create_card("Morning Mix", Some("Side A")).await;
+    app.create_card("Bedtime Story 3", None).await;
+
+    let body = get(&app, "/cards/link/04:e1").await.text().await.unwrap();
+    assert!(
+        body.contains("Morning Mix") && body.contains("Bedtime Story 3"),
+        "{body}"
+    );
+    assert!(body.contains(r#"action="/cards/link/04E1""#), "{body}");
+    assert!(
+        body.contains(&format!(r#"name="card_id" value="{mix}""#)),
+        "{body}"
+    );
+
+    let res = post_form_no_redirect(&app, "/cards/link/04E1", &format!("card_id={mix}")).await;
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()["location"], format!("/cards/{mix}").as_str());
+    assert_eq!(
+        app.cards.tags(mix).await.unwrap(),
+        ["04E1".parse().unwrap()]
+    );
+
+    let res = get(&app, "/cards/link/nope").await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+    let res = post_form_no_redirect(&app, "/cards/link/nope", &format!("card_id={mix}")).await;
+    assert_eq!(res.status(), reqwest::StatusCode::BAD_REQUEST);
+    for card_id in ["nope", "00000000-0000-4000-8000-000000000000"] {
+        let body = format!("card_id={card_id}");
+        let res = post_form_no_redirect(&app, "/cards/link/04E2", &body).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{card_id}");
+    }
+}
+
+#[tokio::test]
+async fn reader_with_an_unknown_tag_offers_to_create_a_card() {
+    let app = common::spawn_app().await;
+    reader_with_tag(&app, "Kitchen", "04:e1").await;
+
+    let body = get(&app, "/readers/").await.text().await.unwrap();
+
+    assert!(body.contains("Unknown tag"), "{body}");
+    assert!(body.contains(r#"href="/cards/new?uid=04E1""#), "{body}");
+}

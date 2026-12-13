@@ -15,6 +15,25 @@ pub struct CardsPage {
     pub(crate) current_page: Page,
     /// Sorted by title.
     pub(crate) cards: Vec<CardSummary>,
+    pub(crate) unknown_tags: Vec<TagOnReader>,
+}
+
+/// htmx partial: the unknown tags on readers right now, offered for new cards.
+#[derive(Template, WebTemplate)]
+#[template(path = "cards/unknown_tags.html")]
+pub struct UnknownTagsPartial {
+    pub unknown_tags: Vec<TagOnReader>,
+}
+
+/// Choose a card to link a tag to.
+#[derive(Template, WebTemplate)]
+#[template(path = "cards/link.html")]
+pub struct LinkTagPage {
+    pub(crate) version: &'static str,
+    pub(crate) current_page: Page,
+    pub(crate) uid: TagUid,
+    /// Sorted by title.
+    pub(crate) cards: Vec<CardSummary>,
 }
 
 /// What choosing an item in the picker does.

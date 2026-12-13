@@ -11,10 +11,10 @@ use super::{
     Card, CardId, Cards, Pick, TagUid,
     card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
-    on_readers::tags_on_readers,
+    on_readers::{TagOnReader, tags_on_readers},
     templates::{
-        CardPage, CardTags, CardTagsPartial, CardsPage, NewCardPage, PickTarget, PickerPage,
-        new_card_picker_url,
+        CardPage, CardTags, CardTagsPartial, CardsPage, LinkTagPage, NewCardPage, PickTarget,
+        PickerPage, UnknownTagsPartial, new_card_picker_url,
     },
 };
 use crate::{
@@ -24,12 +24,68 @@ use crate::{
     routes::Page,
 };
 
-async fn index(cards: Data<Cards>) -> Result<CardsPage, WebError> {
+/// Unknown tags on readers right now.
+async fn unknown_tags(
+    cards: &Cards,
+    readers: &Readers,
+    live: &LiveReaders,
+) -> Result<Vec<TagOnReader>, WebError> {
+    let mut tags = tags_on_readers(readers, live, cards, Instant::now()).await?;
+    tags.retain(|tag| tag.owner.is_none());
+    Ok(tags)
+}
+
+async fn index(
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<CardsPage, WebError> {
     Ok(CardsPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        unknown_tags: unknown_tags(&cards, &readers, &live).await?,
         cards: cards.list().await?,
     })
+}
+
+/// htmx partial: the unknown tags banner of the cards page.
+async fn show_unknown_tags(
+    cards: Data<Cards>,
+    readers: Data<Readers>,
+    live: Data<LiveReaders>,
+) -> Result<UnknownTagsPartial, WebError> {
+    Ok(UnknownTagsPartial {
+        unknown_tags: unknown_tags(&cards, &readers, &live).await?,
+    })
+}
+
+/// Choose an existing card for a tag.
+async fn link_tag_page(uid: Path<String>, cards: Data<Cards>) -> Result<LinkTagPage, WebError> {
+    Ok(LinkTagPage {
+        version: env!("CARGO_PKG_VERSION"),
+        current_page: Page::Cards,
+        uid: parse_uid(&uid)?,
+        cards: cards.list().await?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkToCardForm {
+    card_id: String,
+}
+
+/// Link a tag to the chosen card and open it.
+async fn link_tag_to_card(
+    uid: Path<String>,
+    form: Form<LinkToCardForm>,
+    cards: Data<Cards>,
+) -> Result<Redirect, WebError> {
+    let uid = parse_uid(&uid)?;
+    let id = parse_id(&form.card_id)?;
+    if !cards.link(id, &uid).await? {
+        return Err(WebError::NotFound);
+    }
+    Ok(Redirect::to(format!("/cards/{id}")).see_other())
 }
 
 /// The optional `?uid=` of the create flow: the tag to link on save.
@@ -344,6 +400,9 @@ pub fn init_routes(config: &mut ServiceConfig) {
             // Before `/{id}`, which would match them too.
             .route("/new", web::get().to(new_card_picker::<LyrionClient>))
             .route("/new/form", web::get().to(new_card_form))
+            .route("/unknown-tags", web::get().to(show_unknown_tags))
+            .route("/link/{uid}", web::get().to(link_tag_page))
+            .route("/link/{uid}", web::post().to(link_tag_to_card))
             .route("/{id}", web::get().to(show_card))
             .route("/{id}", web::post().to(update_card))
             .route("/{id}", web::delete().to(delete_card))
