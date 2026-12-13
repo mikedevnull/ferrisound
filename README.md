@@ -5,15 +5,40 @@
 <h1 align="center">ferrisound</h1>
 <p align="center"><em>Tap a tag. Hear your music.</em></p>
 
-> [!WARNING]
-> Ferrisound is at an early stage. Putting a tag on a reader plays a Lyrion playlist now, but that is about it.
-> The project is under heavy construction, and things will change and break without notice.
-> Please wait for the first release with a proper version number. Until then, you're welcome to look around and read the code.
-> Thanks for stopping by, and see you at the first release!
+> [!NOTE]
+> Ferrisound is young. The basics work: put a tag on a reader and a Lyrion playlist plays.
+> Expect rough edges, and expect things to change before version 1.0.
 
 Ferrisound turns everyday objects into music buttons. Tap a tag on a reader, and your chosen album, playlist, or radio station starts playing on your speakers. It's built for kids, grandparents, and anyone who'd rather grab a figure than scroll through a phone. You set it up once in a simple web portal, and after that it just works. It runs on Lyrion, so your existing music library and streaming services come along for the ride.
 
 Stack: Rust · actix-web · sqlx (SQLite) · askama · htmx
+
+## What works today
+
+- **Readers:** add tag readers in the web interface. Each one gets a token and plays
+  on the Lyrion player you choose for it.
+- **Cards:** create a card from a Lyrion playlist, give it a title, subtitle and
+  image, and link one or more tags to it.
+- **Playing:** put a linked tag on a reader and its card plays. Take it off and the
+  player pauses. Put it back and it resumes.
+
+Only Lyrion **playlists** can be played so far. Albums and artists will follow. See
+[`docs/cards.md`](docs/cards.md) for the details.
+
+The web interface has no login. Anyone who can reach it can change cards and
+readers, so run it only in a network you trust.
+
+## Getting started
+
+1. Run ferrisound next to your Lyrion server, e.g. with [`compose.yaml`](compose.yaml).
+   Set `FERRISOUND__LYRION__URL` to your Lyrion server.
+2. Open `http://<host>:8080`, go to **Readers**, add a reader and pick its player.
+   Copy the token: it is shown only once.
+3. Set up the reader with the server URL and the token. Reader firmware is a
+   separate project. To build your own reader, follow the
+   [reader protocol](docs/reader-protocol.md). Without hardware, try
+   `just reader --token fs_...`.
+4. Put a tag on the reader, then click **Create card** and pick a playlist.
 
 ## Development
 
