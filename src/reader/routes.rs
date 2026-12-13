@@ -22,6 +22,7 @@ use crate::{
     cards::Cards,
     error::WebError,
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
+    playback::Playback,
     routes::Page,
 };
 
@@ -269,10 +270,12 @@ async fn delete_reader(
     id: Path<String>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
+    playback: Data<Playback>,
 ) -> Result<HttpResponse, WebError> {
     let id = parse_id(&id)?;
     readers.delete(id).await?;
     live.remove(id);
+    playback.forget(id);
     // Not a 303: htmx would follow it and swap the list into the button.
     Ok(HttpResponse::NoContent()
         .insert_header(("HX-Redirect", "/readers/"))
