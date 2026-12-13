@@ -3,7 +3,8 @@
 How ferrisound connects RFID tags with music. Read this before you change
 anything about cards, tags or what a reader shows.
 
-> **Status:** Design. Not implemented yet.
+> **Status:** Implemented: cards, playlist picker, linking tags. Starting
+> playback when a tag is put on a reader is not implemented yet.
 
 ## Words
 
