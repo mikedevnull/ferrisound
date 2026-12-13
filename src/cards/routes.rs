@@ -1,5 +1,5 @@
 use actix_web::{
-    CustomizeResponder, Either, Responder,
+    CustomizeResponder, Either, HttpResponse, Responder,
     http::StatusCode,
     web::{self, Data, Form, Path, Query, Redirect, ServiceConfig},
 };
@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{
     Card, CardId, Cards, Pick, TagUid,
-    card::PLACEHOLDER_IMAGES,
+    card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
     templates::{CardPage, CardsPage, NewCardPage, PickTarget, PickerPage, new_card_picker_url},
 };
@@ -155,15 +155,104 @@ async fn find_card(cards: &Cards, id: &str) -> Result<Card, WebError> {
     cards.get(parse_id(id)?).await?.ok_or(WebError::NotFound)
 }
 
-async fn show_card(id: Path<String>, cards: Data<Cards>) -> Result<CardPage, WebError> {
-    let card = find_card(&cards, &id).await?;
+async fn card_page(
+    cards: &Cards,
+    card: Card,
+    form: CardForm,
+    error: Option<&'static str>,
+) -> Result<CardPage, WebError> {
     let tags = cards.tags(card.id).await?;
     Ok(CardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        placeholder: placeholder_image(&card.id),
         card,
+        form,
+        error,
         tags,
+        max_title_chars: MAX_TITLE_CHARS,
     })
+}
+
+/// A card's page: edit it, change what it plays, delete it.
+async fn show_card(id: Path<String>, cards: Data<Cards>) -> Result<CardPage, WebError> {
+    let card = find_card(&cards, &id).await?;
+    let form = CardForm::from_card(&card);
+    card_page(&cards, card, form, None).await
+}
+
+/// Save a card's title, subtitle and image, then show it again. Invalid input
+/// gets the form back, prefilled and with an error message.
+async fn update_card(
+    id: Path<String>,
+    form: Form<CardForm>,
+    cards: Data<Cards>,
+) -> Result<Either<Redirect, CustomizeResponder<CardPage>>, WebError> {
+    let card = find_card(&cards, &id).await?;
+    let form = form.into_inner();
+    let details = match form.validate_details() {
+        Ok(details) => details,
+        Err(error) => {
+            let page = card_page(&cards, card, form, Some(error)).await?;
+            return Ok(Either::Right(
+                page.customize()
+                    .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+            ));
+        }
+    };
+    let updated = cards
+        .update_details(card.id, details.title, details.subtitle, details.image_url)
+        .await?;
+    if !updated {
+        return Err(WebError::NotFound);
+    }
+    Ok(Either::Left(
+        Redirect::to(format!("/cards/{}", card.id)).see_other(),
+    ))
+}
+
+/// Choose another playlist for a card.
+async fn card_picker<L: LyrionApi>(
+    id: Path<String>,
+    cards: Data<Cards>,
+    lyrion: Data<L>,
+) -> Result<PickerPage, WebError> {
+    let card = find_card(&cards, &id).await?;
+    Ok(picker_page(
+        lyrion.get_ref(),
+        "Change playlist",
+        format!("/cards/{}", card.id),
+        format!("/cards/{}/playlist", card.id),
+        PickTarget::Card(card.id),
+    )
+    .await)
+}
+
+/// Play the pick instead. Title, subtitle and image are overwritten with
+/// the pick's.
+async fn update_playback(
+    id: Path<String>,
+    form: Form<CardForm>,
+    cards: Data<Cards>,
+) -> Result<Redirect, WebError> {
+    let id = parse_id(&id)?;
+    // The picker submits these from hidden fields; anything invalid is a bug
+    // or a tampered request, not something to correct in a form.
+    let pick = form.validate_pick().map_err(WebError::BadRequest)?;
+    if !cards.update_playback(id, pick).await? {
+        return Err(WebError::NotFound);
+    }
+    Ok(Redirect::to(format!("/cards/{id}")).see_other())
+}
+
+/// Delete a card, then have htmx go to the list. Its tags become unknown.
+/// Succeeds if the card is already gone, e.g. deleted in another tab.
+async fn delete_card(id: Path<String>, cards: Data<Cards>) -> Result<HttpResponse, WebError> {
+    cards.delete(parse_id(&id)?).await?;
+    // Not a 303: htmx would follow it and swap the list into the button.
+    Ok(HttpResponse::NoContent()
+        .insert_header(("HX-Redirect", "/cards/"))
+        .finish())
 }
 
 pub fn init_routes(config: &mut ServiceConfig) {
@@ -173,7 +262,11 @@ pub fn init_routes(config: &mut ServiceConfig) {
             // Before `/{id}`, which would match them too.
             .route("/new", web::get().to(new_card_picker::<LyrionClient>))
             .route("/new/form", web::get().to(new_card_form))
-            .route("/{id}", web::get().to(show_card)),
+            .route("/{id}", web::get().to(show_card))
+            .route("/{id}", web::post().to(update_card))
+            .route("/{id}", web::delete().to(delete_card))
+            .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
+            .route("/{id}/playback", web::post().to(update_playback)),
     );
 }
 
@@ -241,6 +334,37 @@ mod tests {
         assert!(matches!(result, Err(WebError::BadRequest(_))));
     }
 
+    #[tokio::test]
+    async fn card_picker_posts_the_pick_to_the_card() {
+        let mut lyrion = MockLyrionApi::new();
+        lyrion.expect_playlists().returning(|| {
+            Box::pin(ready(Ok(vec![Playlist {
+                id: 3,
+                name: "Bedtime Story 3".into(),
+            }])))
+        });
+        let id = CardId::new();
+
+        let html = picker_page(
+            &lyrion,
+            "Change playlist",
+            String::new(),
+            String::new(),
+            PickTarget::Card(id),
+        )
+        .await
+        .render()
+        .unwrap();
+
+        assert!(
+            html.contains(&format!(r#"action="/cards/{id}/playback""#)),
+            "{html}"
+        );
+        assert!(html.contains(r#"name="playback_ref" value="playlist_id:3""#));
+        assert!(html.contains(r#"name="title" value="Bedtime Story 3""#));
+        assert!(!html.contains("/cards/new/form"));
+    }
+
     #[test]
     fn form_mentions_the_tag_to_link() {
         let form = CardForm {
@@ -254,6 +378,49 @@ mod tests {
         assert!(html.contains("will be linked"), "{html}");
         assert!(html.contains(r#"name="uid" value="04E1""#), "{html}");
         assert!(html.contains(r#"href="/cards/new?uid=04E1""#), "{html}");
+    }
+
+    #[tokio::test]
+    async fn delete_confirmation_counts_tags() {
+        let cards = Cards::new({
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect("sqlite::memory:")
+                .await
+                .unwrap();
+            sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+            pool
+        });
+        let card = crate::cards::NewCard {
+            title: "Morning Mix".into(),
+            subtitle: None,
+            image_url: None,
+            playback_ref: PlaybackRef::playlist(7),
+        };
+        let id = cards.create(card, None).await.unwrap();
+        let confirmation = async || {
+            let card = cards.get(id).await.unwrap().unwrap();
+            let form = CardForm::from_card(&card);
+            let html = card_page(&cards, card, form, None)
+                .await
+                .unwrap()
+                .render()
+                .unwrap();
+            let (_, rest) = html.split_once("hx-confirm=\"").unwrap();
+            rest.split_once('"').unwrap().0.to_owned()
+        };
+
+        assert_eq!(confirmation().await, "Delete this card?");
+        cards.link(id, &"01".parse().unwrap()).await.unwrap();
+        assert_eq!(
+            confirmation().await,
+            "Delete this card? 1 linked tag will be unlinked."
+        );
+        cards.link(id, &"02".parse().unwrap()).await.unwrap();
+        assert_eq!(
+            confirmation().await,
+            "Delete this card? 2 linked tags will be unlinked."
+        );
     }
 
     #[test]

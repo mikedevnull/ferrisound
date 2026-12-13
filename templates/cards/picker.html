@@ -43,10 +43,23 @@
     <ul id="picks" class="list -mx-2" aria-label="Playlists">
       {% for pick in picks %}
       <li class="list-row p-0" data-name="{{ pick.title|lower }}">
+        {% if let Some(action) = self.post_url() %}
+        <form method="post" action="{{ action }}" class="col-span-full">
+          <input type="hidden" name="playback_ref" value="{{ pick.playback_ref }}" />
+          <input type="hidden" name="title" value="{{ pick.title }}" />
+          {% if let Some(subtitle) = pick.subtitle %}<input type="hidden" name="subtitle" value="{{ subtitle }}" />{% endif %}
+          {% if let Some(image_url) = pick.image_url %}<input type="hidden" name="image_url" value="{{ image_url }}" />{% endif %}
+          <button type="submit" class="w-full text-left flex flex-col px-3 py-2 rounded-box cursor-pointer hover:bg-base-200 focus-visible:bg-base-200">
+            <span class="font-medium break-words">{{ pick.title }}</span>
+            {% if let Some(subtitle) = pick.subtitle %}<span class="text-sm opacity-60">{{ subtitle }}</span>{% endif %}
+          </button>
+        </form>
+        {% else %}
         <a href="{{ self.pick_url(pick) }}" class="col-span-full flex flex-col px-3 py-2 rounded-box hover:bg-base-200 focus-visible:bg-base-200">
           <span class="font-medium break-words">{{ pick.title }}</span>
           {% if let Some(subtitle) = pick.subtitle %}<span class="text-sm opacity-60">{{ subtitle }}</span>{% endif %}
         </a>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

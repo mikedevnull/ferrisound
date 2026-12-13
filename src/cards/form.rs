@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::{NewCard, TagUid};
+use super::{Card, NewCard, Pick, TagUid};
 use crate::lyrion::PlaybackRef;
 
 pub const MAX_TITLE_CHARS: usize = 100;
@@ -29,6 +29,17 @@ pub struct Details<'a> {
 }
 
 impl CardForm {
+    /// The form prefilled with a stored card, for editing it.
+    pub fn from_card(card: &Card) -> Self {
+        Self {
+            title: card.title.clone(),
+            subtitle: card.subtitle.clone().unwrap_or_default(),
+            image_url: card.image_url.clone().unwrap_or_default(),
+            playback_ref: card.playback_ref.to_string(),
+            uid: String::new(),
+        }
+    }
+
     /// Title, subtitle and image, or a message for the user.
     pub fn validate_details(&self) -> Result<Details<'_>, &'static str> {
         let title = self.title.trim();
@@ -75,6 +86,17 @@ impl CardForm {
             playback_ref: PlaybackRef::new(playback_ref),
         };
         Ok((card, uid))
+    }
+
+    /// A pick as submitted by the picker, validated like a new card.
+    pub fn validate_pick(&self) -> Result<Pick, &'static str> {
+        let (card, _) = self.validate_new()?;
+        Ok(Pick {
+            playback_ref: card.playback_ref,
+            title: card.title,
+            subtitle: card.subtitle,
+            image_url: card.image_url,
+        })
     }
 
     /// The image to preview: the entered URL if it would be accepted.
