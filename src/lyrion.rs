@@ -1,11 +1,11 @@
 //! Lyrion Music Server backend.
 //!
-//! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. Players and
-//! artists can be queried; playback is still a placeholder and will translate
+//! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. Players,
+//! artists and playlists can be queried; playback is still a placeholder and will translate
 //! tag actions into `playlistcontrol` / `playlist play` commands for a given
 //! player.
 
-use std::{fmt, future::Future, time::Duration};
+use std::{cmp::Ordering, fmt, future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_aux::prelude::deserialize_bool_from_anything;
@@ -48,6 +48,12 @@ impl PlaybackRef {
     #[must_use]
     pub fn new(reference: impl Into<String>) -> Self {
         Self(reference.into())
+    }
+
+    /// Play a saved playlist.
+    #[must_use]
+    pub fn playlist(id: u32) -> Self {
+        Self(format!("playlist_id:{id}"))
     }
 
     #[must_use]
@@ -151,6 +157,14 @@ struct PlayerList {
 }
 
 #[derive(Debug, Deserialize)]
+struct PlaylistList {
+    #[serde(default)]
+    count: u32,
+    #[serde(default)]
+    playlists_loop: Vec<Playlist>,
+}
+
+#[derive(Debug, Deserialize)]
 struct ArtistList {
     #[serde(default)]
     count: u32,
@@ -189,6 +203,45 @@ pub struct Artist {
     pub name: String,
 }
 
+/// A saved playlist. Lyrion has no artwork for playlists.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Playlist {
+    pub id: u32,
+    #[serde(rename = "playlist")]
+    pub name: String,
+}
+
+/// Compares names the way people expect: numbers by value, so "Episode 3"
+/// comes before "Episode 16", and letters ignoring case.
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (Some(ca), Some(cb)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        let ordering = if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let (na, rest_a) = split_digits(a);
+            let (nb, rest_b) = split_digits(b);
+            (a, b) = (rest_a, rest_b);
+            // Without leading zeros, the longer number is the larger one.
+            let (na, nb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+            na.len().cmp(&nb.len()).then_with(|| na.cmp(nb))
+        } else {
+            (a, b) = (&a[ca.len_utf8()..], &b[cb.len_utf8()..]);
+            ca.to_lowercase().cmp(cb.to_lowercase())
+        };
+        if ordering != Ordering::Equal {
+            return ordering;
+        }
+    }
+}
+
+/// The leading ASCII digits of `s`, and the rest.
+fn split_digits(s: &str) -> (&str, &str) {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    s.split_at(end)
+}
+
 /// The Lyrion operations the app uses. Implemented by [`LyrionClient`]; tests
 /// can use `MockLyrionApi` instead.
 #[cfg_attr(test, mockall::automock)]
@@ -201,6 +254,9 @@ pub trait LyrionApi {
         &self,
         paging: Paging,
     ) -> impl Future<Output = Result<Paged<Artist>, LyrionClientError>> + Send;
+
+    /// Saved playlists, naturally sorted by name (at most 1000).
+    fn playlists(&self) -> impl Future<Output = Result<Vec<Playlist>, LyrionClientError>> + Send;
 
     /// Start playback of `playback` on `player`.
     fn play(
@@ -305,6 +361,25 @@ impl LyrionApi for LyrionClient {
         })
     }
 
+    #[tracing::instrument(level = "debug", skip(self), err)]
+    async fn playlists(&self) -> Result<Vec<Playlist>, LyrionClientError> {
+        const LIMIT: u32 = 1000;
+        let list: PlaylistList = self
+            .request("", &["playlists", "0", &LIMIT.to_string()])
+            .await?;
+        let mut playlists = list.playlists_loop;
+        if list.count as usize > playlists.len() {
+            tracing::warn!(
+                total = list.count,
+                listed = playlists.len(),
+                "Lyrion has more playlists than are listed"
+            );
+        }
+        // Lyrion sorts them as plain strings.
+        playlists.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+        Ok(playlists)
+    }
+
     #[tracing::instrument(level = "debug", skip(self, player, playback), fields(%player, %playback), err)]
     async fn play(
         &self,
@@ -392,7 +467,7 @@ mod tests {
         let (client, log) = client_for(
             StatusCode::OK,
             json!({"id": 1, "result": {"count": 1, "artists_loop": [
-                {"id": 7, "textkey": "K", "artist": "Kraftwerk"}
+                {"id": 7, "textkey": "T", "artist": "The Paper Kites and Crows"}
             ]}}),
         )
         .await;
@@ -402,7 +477,7 @@ mod tests {
 
         assert_eq!(artists.total, 1);
         assert_eq!(artists.items[0].id, 7);
-        assert_eq!(artists.items[0].name, "Kraftwerk");
+        assert_eq!(artists.items[0].name, "The Paper Kites and Crows");
         let log = log.lock().unwrap();
         assert_eq!(
             log[0]["params"][1],
@@ -410,6 +485,88 @@ mod tests {
         );
         assert_eq!(log[1]["params"][1][1], "0");
         assert_eq!(log[1]["params"][1][2], "50");
+    }
+
+    /// A real response, with the shape verified and the names made up.
+    fn playlists_response() -> Value {
+        json!({"id": 1, "method": "slim.request",
+        "params": ["", ["playlists", "0", "5", "tags:su"]],
+        "result": {
+          "count": 6,
+          "playlists_loop": [
+            {"id": 16500, "playlist": "Morning Mix", "textkey": "M",
+             "url": "file:///playlists/Morning%20Mix.m3u",
+             "favorites_url": "file:///playlists/Morning%20Mix.m3u"},
+            {"id": 16504, "playlist": "Bedtime Story 16", "textkey": "B",
+             "url": "file:///playlists/Bedtime%20Story%2016.m3u",
+             "favorites_url": "file:///playlists/Bedtime%20Story%2016.m3u"},
+            {"textkey": "B", "playlist": "Bedtime Story 3", "id": 16505,
+             "favorites_url": "file:///playlists/Bedtime%20Story%203.m3u",
+             "url": "file:///playlists/Bedtime%20Story%203.m3u"}
+          ]}})
+    }
+
+    #[tokio::test]
+    async fn lists_playlists_naturally_sorted() {
+        let (client, log) = client_for(StatusCode::OK, playlists_response()).await;
+
+        let playlists = client.playlists().await.unwrap();
+
+        let playlist = |id, name: &str| Playlist {
+            id,
+            name: name.into(),
+        };
+        assert_eq!(
+            playlists,
+            [
+                playlist(16505, "Bedtime Story 3"),
+                playlist(16504, "Bedtime Story 16"),
+                playlist(16500, "Morning Mix"),
+            ]
+        );
+        assert_eq!(
+            log.lock().unwrap()[0],
+            json!({"id": 1, "method": "slim.request", "params": ["", ["playlists", "0", "1000"]]})
+        );
+    }
+
+    #[test]
+    fn natural_order() {
+        let mut names = vec![
+            "episode 10",
+            "Episode 9",
+            "Episode 010b",
+            "Episode",
+            "Ärger",
+            "apple",
+            "Banana 2",
+            "Banana 2a",
+            "banana 12",
+            "Track 99999999999999999999999",
+            "Track 100000000000000000000000",
+        ];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(
+            names,
+            [
+                "apple",
+                "Banana 2",
+                "Banana 2a",
+                "banana 12",
+                "Episode",
+                "Episode 9",
+                "episode 10",
+                "Episode 010b",
+                "Track 99999999999999999999999",
+                "Track 100000000000000000000000",
+                "Ärger",
+            ]
+        );
+    }
+
+    #[test]
+    fn playlist_playback_ref() {
+        assert_eq!(PlaybackRef::playlist(7).as_str(), "playlist_id:7");
     }
 
     #[tokio::test]
@@ -435,6 +592,7 @@ mod tests {
             client_for(StatusCode::OK, json!({"id": 1, "result": {"count": 0}})).await;
 
         assert!(client.players().await.unwrap().is_empty());
+        assert!(client.playlists().await.unwrap().is_empty());
         assert_eq!(
             client.artists(Paging::default()).await.unwrap(),
             Paged {
