@@ -56,7 +56,7 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 mockall = "0.15.0"
-playwright-rs = "0.21"
+playwright-rs = "0.22"
 # examples/reader-sim.rs
 tokio = { version = "1", features = ["sync", "time"] }
 
