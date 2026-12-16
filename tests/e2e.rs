@@ -203,6 +203,16 @@ async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
     expect(page.locator("main"))
         .to_contain_text("Tag 04E1 will be linked")
         .await?;
+    // The playlist's artwork is previewed, although the browser can't load it
+    // from Lyrion by its id.
+    let previewed: bool = page
+        .evaluate(
+            "(async () => { const img = document.querySelector('#image-preview'); \
+             await img.decode(); return img.naturalWidth === 512; })()",
+            (),
+        )
+        .await?;
+    assert!(previewed, "the artwork is not previewed");
     page.locator("button:text-is('Save')").click(None).await?;
     expect_page(&page)
         .to_have_url_regex(r"/cards/[0-9a-f-]{36}$")

@@ -1160,6 +1160,52 @@ async fn picked_lyrion_artwork_is_fetched_by_its_id() {
 }
 
 #[tokio::test]
+async fn new_playlist_card_gets_the_artwork_of_a_track() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let form = async |query: &str| {
+        let res = get(&app, &format!("/cards/new/form?title=Mix&{query}")).await;
+        assert!(res.status().is_success());
+        res.text().await.unwrap()
+    };
+
+    let body = form("playback_ref=playlist_id%3A16505").await;
+    assert!(body.contains(r#"value="lyrion:1a2b3c4d""#), "{body}");
+    assert!(body.contains(r#"src="/cards/artwork/1a2b3c4d""#), "{body}");
+
+    // No track has artwork.
+    let body = form("playback_ref=playlist_id%3A16500").await;
+    assert!(!body.contains("lyrion:"), "{body}");
+    assert!(body.contains(r#"src="/card-placeholder-"#), "{body}");
+
+    // A pick's own image wins.
+    let body = form("playback_ref=playlist_id%3A16505&image_url=lyrion%3Affff").await;
+    assert!(body.contains(r#"value="lyrion:ffff""#), "{body}");
+}
+
+#[tokio::test]
+async fn changing_the_playlist_takes_the_artwork_of_a_track() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let id = app.create_card("Mix", None).await;
+    let pick = async |playlist: &str| {
+        let form = format!("title=Mix&playback_ref=playlist_id%3A{playlist}");
+        let res = post_form_no_redirect(&app, &format!("/cards/{id}/playback"), &form).await;
+        assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+        app.cards.get(id).await.unwrap().unwrap()
+    };
+
+    let card = pick("16505").await;
+    assert_eq!(card.image_url.as_deref(), Some("lyrion:1a2b3c4d"));
+    assert!(card.image().starts_with(&format!("/cards/{id}/cover?v=")));
+
+    // Without any artwork, the old cover goes too.
+    let card = pick("16500").await;
+    assert_eq!(card.image_url, None);
+    assert!(card.image().starts_with("/card-placeholder-"));
+}
+
+#[tokio::test]
 async fn lyrion_artwork_can_be_previewed() {
     let lyrion = common::FakeLyrion::spawn().unwrap();
     let app = common::spawn_app_with_lyrion(&lyrion.url).await;

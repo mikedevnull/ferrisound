@@ -8,7 +8,7 @@ use actix_web::{
 use serde::Deserialize;
 
 use super::{
-    Card, CardId, Cards, Cover, Covers, Pick, TagUid,
+    Card, CardId, Cards, Cover, CoverSource, Covers, Pick, TagUid,
     card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
     notice::{Done, DoneQuery},
@@ -132,6 +132,14 @@ async fn playlist_picks<L: LyrionApi>(lyrion: &L) -> Option<Vec<Pick>> {
     )
 }
 
+/// An image for a pick that comes without one: the artwork of what it plays.
+/// `None` if there is none, or if Lyrion can't be queried.
+async fn find_image<L: LyrionApi>(lyrion: &L, playback: &PlaybackRef) -> Option<String> {
+    // The client already logs the error in its span.
+    let cover = lyrion.find_cover(playback).await.ok()??;
+    Some(CoverSource::Lyrion(cover).to_string())
+}
+
 async fn picker_page<L: LyrionApi>(
     lyrion: &L,
     heading: &'static str,
@@ -187,12 +195,21 @@ fn new_card_page(form: CardForm, error: Option<&'static str>) -> NewCardPage {
 }
 
 /// Step 2 of creating a card: check the values copied from the pick.
-async fn new_card_form(form: Query<CardForm>) -> Either<NewCardPage, Redirect> {
-    let form = form.into_inner();
+async fn new_card_form<L: LyrionApi>(
+    form: Query<CardForm>,
+    lyrion: Data<L>,
+) -> Either<NewCardPage, Redirect> {
+    let mut form = form.into_inner();
     if form.playback_ref.trim().is_empty() {
         // Nothing picked yet.
         let uid = form.validate_uid().ok().flatten();
         return Either::Right(Redirect::to(new_card_picker_url(uid.as_ref())).see_other());
+    }
+    if form.image_url.trim().is_empty() {
+        let playback = PlaybackRef::new(form.playback_ref.trim());
+        form.image_url = find_image(lyrion.get_ref(), &playback)
+            .await
+            .unwrap_or_default();
     }
     Either::Left(new_card_page(form, None))
 }
@@ -358,16 +375,20 @@ async fn card_picker<L: LyrionApi>(
 
 /// Play the pick instead. Title, subtitle and image are overwritten with
 /// the pick's.
-async fn update_playback(
+async fn update_playback<L: LyrionApi>(
     id: Path<String>,
     form: Form<CardForm>,
     cards: Data<Cards>,
     covers: Data<Covers>,
+    lyrion: Data<L>,
 ) -> Result<Redirect, WebError> {
     let id = parse_id(&id)?;
     // The picker submits these from hidden fields; anything invalid is a bug
     // or a tampered request, not something to correct in a form.
-    let pick = form.validate_pick().map_err(WebError::BadRequest)?;
+    let mut pick = form.validate_pick().map_err(WebError::BadRequest)?;
+    if pick.image_url.is_none() {
+        pick.image_url = find_image(lyrion.get_ref(), &pick.playback_ref).await;
+    }
     if !cards.update_playback(id, pick).await? {
         return Err(WebError::NotFound);
     }
@@ -513,7 +534,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/", web::get().to(index))
             // Before `/{id}`, which would match them too.
             .route("/new", web::get().to(new_card_picker::<LyrionClient>))
-            .route("/new/form", web::get().to(new_card_form))
+            .route("/new/form", web::get().to(new_card_form::<LyrionClient>))
             .route("/artwork/{id}", web::get().to(show_artwork))
             .route("/unknown-tags", web::get().to(show_unknown_tags))
             .route("/link/{uid}", web::get().to(link_tag_page))
@@ -523,7 +544,10 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/{id}", web::delete().to(delete_card))
             .route("/{id}/cover", web::get().to(show_cover))
             .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
-            .route("/{id}/playback", web::post().to(update_playback))
+            .route(
+                "/{id}/playback",
+                web::post().to(update_playback::<LyrionClient>),
+            )
             .route("/{id}/tags", web::get().to(show_card_tags))
             .route("/{id}/tags", web::post().to(link_tag))
             .route("/{id}/tags/{uid}", web::delete().to(unlink_tag)),
