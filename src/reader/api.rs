@@ -10,7 +10,7 @@ use actix_web::{
     },
     web::{self, Bytes, Data, PayloadConfig, ServiceConfig},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{LiveReaders, Reader, Readers};
 use crate::{cards::TagUid, playback::Playback};
@@ -78,6 +78,24 @@ async fn authenticate(request: &HttpRequest, readers: &Readers) -> Result<Reader
         .ok_or(ApiError::Unauthorized)
 }
 
+/// Body of `GET /api/v1/reader/me`. Deliberately small: anything added here
+/// becomes protocol.
+#[derive(Debug, Serialize)]
+struct Me {
+    id: String,
+    label: String,
+}
+
+/// A reader checks its token and learns its label. Not a report: it doesn't
+/// touch `LiveReaders`, so checking doesn't make a reader show as online.
+async fn me(request: HttpRequest, readers: Data<Readers>) -> Result<HttpResponse, ApiError> {
+    let reader = authenticate(&request, &readers).await?;
+    Ok(HttpResponse::Ok().json(Me {
+        id: reader.id.to_string(),
+        label: reader.label,
+    }))
+}
+
 /// A reader reports the tag on it. Content-Type isn't checked: the body is
 /// always JSON, and small HTTP clients tend to forget the header.
 async fn report_state(
@@ -103,6 +121,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
     config.service(
         web::scope("/api/v1/reader")
             .app_data(PayloadConfig::new(MAX_BODY_BYTES))
+            .route("/me", web::get().to(me))
             .route("/state", web::put().to(report_state)),
     );
 }
