@@ -24,9 +24,7 @@ async fn navbar_navigation_with_scripts_loaded() -> Result<(), Box<dyn std::erro
     page.goto(&app.base_url, None).await?;
 
     // The bundled htmx is served and executes.
-    let htmx_loaded: bool = page
-        .evaluate::<(), _>("typeof window.htmx === 'object'", None)
-        .await?;
+    let htmx_loaded: bool = page.evaluate("typeof window.htmx === 'object'", ()).await?;
     assert!(htmx_loaded, "htmx did not load");
 
     // Every navbar entry leads to a page that marks itself as current.
