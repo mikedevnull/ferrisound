@@ -45,6 +45,17 @@ fn result(state: &Mutex<State>, request: &Value) -> Value {
             { "playerid": "aa:aa", "name": "Kitchen speaker", "connected": 1 },
             { "playerid": "bb:bb", "name": "Attic speaker", "connected": 1 },
         ] }),
+        // Only Bedtime Story 3 has artwork, and not on its first track.
+        ["playlists", "tracks", _, _, "playlist_id:16505", "tags:J"] => json!({
+            "count": 2, "playlisttracks_loop": [
+                { "playlist index": "0", "id": 1, "title": "Intro" },
+                { "playlist index": "1", "id": 2, "title": "Chapter 1",
+                  "artwork_track_id": "1a2b3c4d" },
+            ]
+        }),
+        ["playlists", "tracks", ..] => json!({ "count": 1, "playlisttracks_loop": [
+            { "playlist index": "0", "id": 3, "title": "Song" },
+        ] }),
         ["playlists", ..] => json!({ "count": 3, "playlists_loop": [
             { "id": 16500, "playlist": "Morning Mix" },
             { "id": 16504, "playlist": "Bedtime Story 16" },

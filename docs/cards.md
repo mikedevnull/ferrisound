@@ -65,8 +65,9 @@ A generic browser for the Lyrion library is deliberately not planned.
   images bundled with ferrisound. Which one is derived from the card's id, so it
   never changes and a grid of cards doesn't look all the same. There are no
   image uploads.
-- Lyrion playlists usually have no artwork, so most playlist cards start with
-  the placeholder.
+- Lyrion has no artwork for playlists. When you pick one, the server takes the
+  artwork of its first track that has any. If no track has artwork, or Lyrion
+  can't be asked, the card starts with the placeholder.
 
 ### Covers
 
