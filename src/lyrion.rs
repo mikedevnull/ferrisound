@@ -2,7 +2,8 @@
 //!
 //! Lyrion exposes a JSON-RPC API at `POST {url}/jsonrpc.js`. Players,
 //! artists and playlists can be queried, and a player can be told to play a
-//! [`PlaybackRef`] (`playlistcontrol cmd:load`), pause and resume.
+//! [`PlaybackRef`] (`playlistcontrol cmd:load`), pause and resume. Artwork is
+//! served at `GET {url}/music/{cover id}/cover.jpg`.
 
 use std::{cmp::Ordering, fmt, future::Future, time::Duration};
 
@@ -13,7 +14,10 @@ use serde::{
 use serde_aux::prelude::deserialize_bool_from_anything;
 use url::Url;
 
-use crate::config::LyrionSettings;
+use crate::{
+    config::LyrionSettings,
+    download::{MAX_IMAGE_BYTES, read_limited},
+};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -37,6 +41,9 @@ pub enum LyrionClientError {
     /// Lyrion answered with neither a result nor an error.
     #[error("Lyrion response contains no result")]
     MissingResult,
+    /// The artwork is too large to download.
+    #[error("artwork is too large")]
+    CoverTooLarge,
 }
 
 /// What a scanned tag should play, in the backend's own addressing scheme,
@@ -103,6 +110,29 @@ impl fmt::Display for PlayerId {
 impl AsRef<str> for PlayerId {
     fn as_ref(&self) -> &str {
         &self.0
+    }
+}
+
+/// The id of an artwork in Lyrion, e.g. the `artwork_track_id` of an album.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverId(String);
+
+impl CoverId {
+    /// `None` if it can't be an id. It becomes part of a URL path, so it must
+    /// not contain anything with a meaning there.
+    #[must_use]
+    pub fn new(id: &str) -> Option<Self> {
+        let valid = !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+        valid.then(|| Self(id.to_owned()))
+    }
+}
+
+impl fmt::Display for CoverId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -304,11 +334,19 @@ pub trait LyrionApi {
         &self,
         player: &PlayerId,
     ) -> impl Future<Output = Result<PlayerMode, LyrionClientError>> + Send;
+
+    /// The image file of an artwork, in its original size and format.
+    fn cover(
+        &self,
+        id: &CoverId,
+    ) -> impl Future<Output = Result<Vec<u8>, LyrionClientError>> + Send;
 }
 
 /// Cheap to clone; clones share the connection pool.
 #[derive(Debug, Clone)]
 pub struct LyrionClient {
+    /// `lyrion.url`, with a path ending in `/`.
+    base: Url,
     /// `{lyrion.url}/jsonrpc.js`, resolved once.
     endpoint: Url,
     http: reqwest::Client,
@@ -318,7 +356,7 @@ impl LyrionClient {
     /// Validate `settings.url` and set up the HTTP client. No request is sent.
     pub fn new(settings: &LyrionSettings) -> Result<Self, LyrionClientError> {
         let mut base = Url::parse(&settings.url)?;
-        // Only plain HTTP is compiled in (no TLS backend), and a bare
+        // Lyrion itself only speaks plain HTTP, and a bare
         // `host:port` parses with the host as scheme: reject both up front.
         if base.scheme() != "http" {
             return Err(LyrionClientError::UnsupportedScheme(
@@ -336,6 +374,7 @@ impl LyrionClient {
             .build()?;
         Ok(Self {
             endpoint: base.join("jsonrpc.js")?,
+            base,
             http,
         })
     }
@@ -456,6 +495,15 @@ impl LyrionApi for LyrionClient {
     async fn mode(&self, player: &PlayerId) -> Result<PlayerMode, LyrionClientError> {
         let status: PlayerStatus = self.request(player.as_str(), &["status", "-", "1"]).await?;
         Ok(status.mode)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, id), fields(%id), err)]
+    async fn cover(&self, id: &CoverId) -> Result<Vec<u8>, LyrionClientError> {
+        let url = self.base.join(&format!("music/{id}/cover.jpg"))?;
+        let response = self.http.get(url).send().await?.error_for_status()?;
+        read_limited(response, MAX_IMAGE_BYTES)
+            .await?
+            .ok_or(LyrionClientError::CoverTooLarge)
     }
 }
 
@@ -718,6 +766,46 @@ mod tests {
         assert_eq!(mode(json!({"mode": "stop"})), PlayerMode::Stop);
         assert_eq!(mode(json!({"mode": "rewinding"})), PlayerMode::Stop);
         assert_eq!(mode(json!({})), PlayerMode::Stop);
+    }
+
+    #[tokio::test]
+    async fn fetches_covers_below_the_lyrion_url_with_its_credentials() {
+        let server = HttpServer::new(|| {
+            App::new().route(
+                "/lms/music/1a2b3c4d/cover.jpg",
+                web::get().to(|request: actix_web::HttpRequest| async move {
+                    // user:secret
+                    match request.headers().get("authorization") {
+                        Some(value) if value == "Basic dXNlcjpzZWNyZXQ=" => {
+                            HttpResponse::Ok().body("image")
+                        }
+                        _ => HttpResponse::Unauthorized().finish(),
+                    }
+                }),
+            )
+        })
+        .workers(1)
+        .disable_signals()
+        .bind(("127.0.0.1", 0))
+        .expect("bind fake Lyrion");
+        let address = server.addrs()[0];
+        tokio::spawn(server.run());
+        let client = client(&format!("http://user:secret@{address}/lms")).unwrap();
+
+        let cover = client.cover(&CoverId::new("1a2b3c4d").unwrap()).await;
+        assert_eq!(cover.unwrap(), b"image");
+        let missing = client.cover(&CoverId::new("ffff").unwrap()).await;
+        assert!(matches!(missing, Err(LyrionClientError::Http(_))));
+    }
+
+    #[test]
+    fn cover_ids_are_safe_in_a_path() {
+        for id in ["1a2b3c4d", "-12", "a_b"] {
+            assert_eq!(CoverId::new(id).unwrap().to_string(), id);
+        }
+        for id in ["", "..", "a/b", "a?b", "a#b", "a%2Fb", "a b"] {
+            assert_eq!(CoverId::new(id), None, "{id}");
+        }
     }
 
     #[test]

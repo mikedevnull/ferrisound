@@ -8,6 +8,7 @@ mod assets;
 pub mod cards;
 pub mod config;
 pub mod db;
+mod download;
 mod error;
 pub mod lyrion;
 pub mod playback;
