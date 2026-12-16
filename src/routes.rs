@@ -5,7 +5,7 @@ use actix_web::{
     web::{self, Data, ServiceConfig},
 };
 
-use crate::{assets, cards, error::WebError, reader, server::AppState};
+use crate::{api_info, assets, cards, error::WebError, reader, server::AppState};
 
 /// Navbar entry to highlight; used by `base.html`.
 #[derive(PartialEq)]
@@ -23,6 +23,7 @@ pub(crate) fn init_routes(config: &mut ServiceConfig) {
     config
         .route("/", web::get().to(reader::index))
         .route("/healthz", web::get().to(healthz))
+        .route("/api/info", web::get().to(api_info::api_info))
         .service(assets::scope())
         .configure(assets::public)
         .configure(reader::init_routes)

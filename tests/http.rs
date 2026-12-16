@@ -13,6 +13,24 @@ async fn healthz_returns_ok() {
 }
 
 #[tokio::test]
+async fn api_info_identifies_the_server() {
+    let app = common::spawn_app().await;
+    // No Authorization header: the endpoint is public.
+    let res = reqwest::get(format!("{}/api/info", app.base_url))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/json");
+    assert_eq!(res.headers()["cache-control"], "no-cache");
+
+    let info: serde_json::Value = res.json().await.unwrap();
+    assert_eq!(info["service"], "ferrisound");
+    assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+    let api = info["api"].as_array().expect("api is a list");
+    assert!(api.contains(&serde_json::json!(1)), "{info}");
+}
+
+#[tokio::test]
 async fn index_renders() {
     let app = common::spawn_app().await;
     let body = reqwest::get(&app.base_url)
