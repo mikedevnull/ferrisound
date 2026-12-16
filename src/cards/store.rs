@@ -5,10 +5,11 @@ use std::collections::HashMap;
 use sqlx::SqlitePool;
 use time::PrimitiveDateTime;
 
-use super::{Card, CardId, CardSummary, NewCard, Owner, Pick, TagUid};
+use super::{Card, CardId, CardSummary, Cover, NewCard, Owner, Pick, TagUid};
 use crate::lyrion::PlaybackRef;
 
-/// All cards and which tags are linked to them, stored in the database.
+/// All cards, their covers and which tags are linked to them, stored in the
+/// database.
 #[derive(Debug, Clone)]
 pub struct Cards {
     pool: SqlitePool,
@@ -23,9 +24,11 @@ impl Cards {
     pub async fn list(&self) -> sqlx::Result<Vec<CardSummary>> {
         sqlx::query_as!(
             CardSummary,
-            r#"SELECT c.id AS "id: CardId", c.title, c.subtitle, c.image_url,
+            r#"SELECT c.id AS "id: CardId", c.title, c.subtitle,
+                      v.version AS "cover_version?",
                       COUNT(t.uid) AS "tag_count!: i64"
                FROM card c LEFT JOIN card_tag t ON t.card_id = c.id
+                           LEFT JOIN card_cover v ON v.card_id = c.id
                GROUP BY c.id
                ORDER BY c.title COLLATE NOCASE, c.id"#
         )
@@ -36,10 +39,12 @@ impl Cards {
     pub async fn get(&self, id: CardId) -> sqlx::Result<Option<Card>> {
         sqlx::query_as!(
             Card,
-            r#"SELECT id AS "id: CardId", title, subtitle, image_url,
-                      playback_ref AS "playback_ref: PlaybackRef",
-                      created_at AS "created_at: PrimitiveDateTime"
-               FROM card WHERE id = ?"#,
+            r#"SELECT c.id AS "id: CardId", c.title, c.subtitle, c.image_url,
+                      v.version AS "cover_version?",
+                      c.playback_ref AS "playback_ref: PlaybackRef",
+                      c.created_at AS "created_at: PrimitiveDateTime"
+               FROM card c LEFT JOIN card_cover v ON v.card_id = c.id
+               WHERE c.id = ?"#,
             id
         )
         .fetch_optional(&self.pool)
@@ -51,9 +56,11 @@ impl Cards {
         sqlx::query_as!(
             Card,
             r#"SELECT c.id AS "id: CardId", c.title, c.subtitle, c.image_url,
+                      v.version AS "cover_version?",
                       c.playback_ref AS "playback_ref: PlaybackRef",
                       c.created_at AS "created_at: PrimitiveDateTime"
                FROM card c JOIN card_tag t ON t.card_id = c.id
+                           LEFT JOIN card_cover v ON v.card_id = c.id
                WHERE t.uid = ?"#,
             uid
         )
@@ -90,7 +97,8 @@ impl Cards {
         Ok(id)
     }
 
-    /// Returns `false` if the card does not exist.
+    /// Changing `image_url` drops the stored cover. Returns `false` if the card
+    /// does not exist.
     pub async fn update_details(
         &self,
         id: CardId,
@@ -111,7 +119,8 @@ impl Cards {
     }
 
     /// Play something else. Title, subtitle and image are overwritten with the
-    /// pick's. Returns `false` if the card does not exist.
+    /// pick's, dropping the stored cover if it is a different one. Returns
+    /// `false` if the card does not exist.
     pub async fn update_playback(&self, id: CardId, pick: Pick) -> sqlx::Result<bool> {
         let result = sqlx::query!(
             "UPDATE card SET playback_ref = ?, title = ?, subtitle = ?, image_url = ? WHERE id = ?",
@@ -126,13 +135,52 @@ impl Cards {
         Ok(result.rows_affected() > 0)
     }
 
-    /// Delete a card. Its tags become unknown. Returns `false` if the card did
+    /// Delete a card and its cover. Its tags become unknown. Returns `false` if the card did
     /// not exist.
     pub async fn delete(&self, id: CardId) -> sqlx::Result<bool> {
         let result = sqlx::query!("DELETE FROM card WHERE id = ?", id)
             .execute(&self.pool)
             .await?;
         Ok(result.rows_affected() > 0)
+    }
+
+    /// The stored cover of a card, if any.
+    pub async fn cover(&self, id: CardId) -> sqlx::Result<Option<Cover>> {
+        sqlx::query_as!(
+            Cover,
+            "SELECT version, image FROM card_cover WHERE card_id = ?",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    /// Store the cover fetched from `source`. Returns `false` if the card was
+    /// deleted or has another source by now.
+    pub async fn set_cover(&self, id: CardId, source: &str, cover: &Cover) -> sqlx::Result<bool> {
+        let result = sqlx::query!(
+            "INSERT INTO card_cover (card_id, version, image)
+             SELECT id, ?, ? FROM card WHERE id = ? AND image_url = ?
+             ON CONFLICT (card_id) DO UPDATE SET version = excluded.version, image = excluded.image",
+            cover.version,
+            cover.image,
+            id,
+            source
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Cards that should have a cover but don't, with its source.
+    pub async fn missing_covers(&self) -> sqlx::Result<Vec<(CardId, String)>> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: CardId", image_url AS "source!" FROM card
+               WHERE image_url IS NOT NULL AND id NOT IN (SELECT card_id FROM card_cover)"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|row| (row.id, row.source)).collect())
     }
 
     /// The tags linked to a card, ordered by UID.
@@ -240,7 +288,7 @@ mod tests {
         let card = NewCard {
             title: "Morning Mix".into(),
             subtitle: Some("Side A".into()),
-            image_url: Some("/covers/mix.jpg".into()),
+            image_url: Some("https://example.com/mix.jpg".into()),
             playback_ref: PlaybackRef::new("playlist_id:7"),
         };
 
@@ -251,7 +299,10 @@ mod tests {
         assert_eq!(card.id, id);
         assert_eq!(card.title, "Morning Mix");
         assert_eq!(card.subtitle.as_deref(), Some("Side A"));
-        assert_eq!(card.image_url.as_deref(), Some("/covers/mix.jpg"));
+        assert_eq!(
+            card.image_url.as_deref(),
+            Some("https://example.com/mix.jpg")
+        );
         assert_eq!(card.playback_ref, PlaybackRef::new("playlist_id:7"));
         assert!(cards.tags(id).await.unwrap().is_empty());
     }
@@ -311,7 +362,7 @@ mod tests {
 
         assert!(
             cards
-                .update_details(id, "New", Some("Sub"), Some("/x.jpg"))
+                .update_details(id, "New", Some("Sub"), Some("https://example.com/x.jpg"))
                 .await
                 .unwrap()
         );
@@ -319,7 +370,7 @@ mod tests {
         let card = cards.get(id).await.unwrap().unwrap();
         assert_eq!(card.title, "New");
         assert_eq!(card.subtitle.as_deref(), Some("Sub"));
-        assert_eq!(card.image_url.as_deref(), Some("/x.jpg"));
+        assert_eq!(card.image_url.as_deref(), Some("https://example.com/x.jpg"));
         assert_eq!(card.playback_ref, PlaybackRef::new("playlist_id:7"));
     }
 
@@ -328,7 +379,7 @@ mod tests {
         let cards = cards().await;
         let card = NewCard {
             subtitle: Some("Sub".into()),
-            image_url: Some("/x.jpg".into()),
+            image_url: Some("https://example.com/x.jpg".into()),
             ..new_card("Old")
         };
         let id = cards.create(card, None).await.unwrap();
@@ -403,6 +454,64 @@ mod tests {
         assert_eq!(owners[&uid("01")].id, a);
         assert_eq!(owners[&uid("02")].title, "B");
         assert!(cards.owners(&[]).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cover_lives_as_long_as_its_source() {
+        const URL: &str = "https://example.com/a.jpg";
+        let cards = cards().await;
+        let card = NewCard {
+            image_url: Some(URL.into()),
+            ..new_card("Mix")
+        };
+        let id = cards.create(card, None).await.unwrap();
+        cards.create(new_card("No cover"), None).await.unwrap();
+        let cover = Cover::new(b"image".to_vec());
+        assert_eq!(cards.missing_covers().await.unwrap(), [(id, URL.into())]);
+
+        assert!(cards.set_cover(id, URL, &cover).await.unwrap());
+        assert!(cards.missing_covers().await.unwrap().is_empty());
+
+        // Editing something else keeps it.
+        cards
+            .update_details(id, "New", None, Some(URL))
+            .await
+            .unwrap();
+        assert_eq!(cards.cover(id).await.unwrap(), Some(cover.clone()));
+        let version = Some(cover.version.clone());
+        assert_eq!(cards.get(id).await.unwrap().unwrap().cover_version, version);
+        assert_eq!(cards.list().await.unwrap()[0].cover_version, version);
+
+        // Another source, or none, drops it.
+        let other = "https://example.com/b.jpg";
+        cards
+            .update_details(id, "New", None, Some(other))
+            .await
+            .unwrap();
+        assert_eq!(cards.cover(id).await.unwrap(), None);
+        // A late result for the old source is ignored.
+        assert!(!cards.set_cover(id, URL, &cover).await.unwrap());
+        assert!(cards.set_cover(id, other, &cover).await.unwrap());
+        cards.update_details(id, "New", None, None).await.unwrap();
+        assert_eq!(cards.cover(id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_card_deletes_its_cover() {
+        const URL: &str = "https://example.com/a.jpg";
+        let cards = cards().await;
+        let card = NewCard {
+            image_url: Some(URL.into()),
+            ..new_card("Mix")
+        };
+        let id = cards.create(card, None).await.unwrap();
+        let cover = Cover::new(b"image".to_vec());
+        cards.set_cover(id, URL, &cover).await.unwrap();
+
+        cards.delete(id).await.unwrap();
+
+        assert_eq!(cards.cover(id).await.unwrap(), None);
+        assert!(!cards.set_cover(id, URL, &cover).await.unwrap());
     }
 
     #[tokio::test]

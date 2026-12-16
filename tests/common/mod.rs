@@ -36,8 +36,9 @@ pub async fn spawn_app() -> TestApp {
     spawn_app_with_lyrion("http://127.0.0.1:1").await
 }
 
-/// An app using the (fake) Lyrion at `lyrion_url`. Never pass a real one.
-pub async fn spawn_app_with_lyrion(lyrion_url: &str) -> TestApp {
+/// An app that isn't running yet, using the (fake) Lyrion at `lyrion_url`.
+/// Never pass a real one.
+pub async fn build_app(lyrion_url: &str) -> Application {
     let mut settings = Settings::defaults().expect("default settings");
     settings.server.host = "127.0.0.1".into();
     settings.server.port = 0;
@@ -46,7 +47,12 @@ pub async fn spawn_app_with_lyrion(lyrion_url: &str) -> TestApp {
     settings.database.max_connections = 1;
     settings.lyrion.url = lyrion_url.into();
 
-    let app = Application::build(settings).await.expect("build app");
+    Application::build(settings).await.expect("build app")
+}
+
+/// A running app using the (fake) Lyrion at `lyrion_url`. Never pass a real one.
+pub async fn spawn_app_with_lyrion(lyrion_url: &str) -> TestApp {
+    let app = build_app(lyrion_url).await;
     let base_url = format!("http://127.0.0.1:{}", app.port());
     let cards = Cards::new(app.db().clone());
     let readers = Readers::new(app.db().clone());

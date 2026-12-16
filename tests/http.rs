@@ -2,6 +2,11 @@
 
 mod common;
 
+use ferrisound::{
+    cards::{Cards, NewCard},
+    lyrion::PlaybackRef,
+};
+
 #[tokio::test]
 async fn healthz_returns_ok() {
     let app = common::spawn_app().await;
@@ -634,7 +639,7 @@ async fn editing_a_card() {
     let res = post_form_no_redirect(
         &app,
         &path,
-        "title=+Evening+Mix+&subtitle=&image_url=%2Fcovers%2Fmix.jpg",
+        "title=+Evening+Mix+&subtitle=&image_url=http%3A%2F%2F127.0.0.1%3A1%2Fmix.jpg",
     )
     .await;
     assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
@@ -646,7 +651,10 @@ async fn editing_a_card() {
     let card = app.cards.get(id).await.unwrap().unwrap();
     assert_eq!(card.title, "Evening Mix");
     assert_eq!(card.subtitle, None);
-    assert_eq!(card.image_url.as_deref(), Some("/covers/mix.jpg"));
+    assert_eq!(
+        card.image_url.as_deref(),
+        Some("http://127.0.0.1:1/mix.jpg")
+    );
     assert_eq!(card.playback_ref.as_str(), "playlist_id:7");
 }
 
@@ -1071,4 +1079,135 @@ async fn reports_are_accepted_while_lyrion_is_unreachable() {
 
     let res = report(&app, Some(&auth), r#"{"tag": "04E1"}"#).await;
     assert_eq!(res.status(), reqwest::StatusCode::NO_CONTENT);
+}
+
+/// The card's image URL as the cards page shows it.
+async fn shown_image(app: &common::TestApp) -> String {
+    app.cards.list().await.unwrap()[0].image()
+}
+
+#[tokio::test]
+async fn entered_image_is_stored_and_survives_its_source() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app().await;
+    let image_url = lyrion.cover_url();
+    let form = format!("title=Mix&playback_ref=playlist_id%3A7&image_url={image_url}");
+    let id = created_card_id(&post_form_no_redirect(&app, "/cards", &form).await);
+    lyrion.stop().await;
+
+    let image = shown_image(&app).await;
+    assert!(
+        image.starts_with(&format!("/cards/{id}/cover?v=")),
+        "{image}"
+    );
+    let res = get(&app, &image).await;
+    assert!(res.status().is_success());
+    assert_eq!(res.headers()["content-type"], "image/jpeg");
+    assert_eq!(
+        res.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let etag = res.headers()["etag"].clone();
+    let cover = image::load_from_memory(&res.bytes().await.unwrap()).unwrap();
+    assert_eq!((cover.width(), cover.height()), (512, 256));
+
+    // Without the version, browsers must check for a new one.
+    let res = reqwest::Client::new()
+        .get(format!("{}/cards/{id}/cover", app.base_url))
+        .header("if-none-match", etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), reqwest::StatusCode::NOT_MODIFIED);
+    assert_eq!(res.headers()["cache-control"], "no-cache");
+
+    // The form remembers the URL. Saving it unchanged keeps the cover.
+    let body = get(&app, &format!("/cards/{id}"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains(&format!(r#"value="{image_url}""#)), "{body}");
+    assert!(body.contains(&format!(r#"src="{image}""#)), "{body}");
+    let form = format!("title=Evening+Mix&image_url={image_url}");
+    post_form_no_redirect(&app, &format!("/cards/{id}"), &form).await;
+    assert_eq!(shown_image(&app).await, image);
+
+    // Clearing it removes the cover.
+    post_form_no_redirect(&app, &format!("/cards/{id}"), "title=Mix&image_url=").await;
+    assert!(shown_image(&app).await.starts_with("/card-placeholder-"));
+    let res = get(&app, &image).await;
+    assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn picked_lyrion_artwork_is_fetched_by_its_id() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let id = app.create_card("Mix", None).await;
+
+    let res = post_form_no_redirect(
+        &app,
+        &format!("/cards/{id}/playback"),
+        "title=Mix&playback_ref=playlist_id%3A3&image_url=lyrion%3A1a2b3c4d",
+    )
+    .await;
+    assert_eq!(res.status(), reqwest::StatusCode::SEE_OTHER);
+
+    let card = app.cards.get(id).await.unwrap().unwrap();
+    assert_eq!(card.image_url.as_deref(), Some("lyrion:1a2b3c4d"));
+    assert!(get(&app, &card.image()).await.status().is_success());
+}
+
+#[tokio::test]
+async fn card_is_saved_even_if_its_image_cannot_be_fetched() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    for image_url in [
+        "http://127.0.0.1:1/a.jpg".to_owned(),
+        // Not found, and not an image.
+        format!("{}/nope.jpg", lyrion.url),
+        format!("{}/cards/", app.base_url),
+        "lyrion:ffff".to_owned(),
+    ] {
+        let form = format!("title=Mix&playback_ref=playlist_id%3A7&image_url={image_url}");
+        let id = created_card_id(&post_form_no_redirect(&app, "/cards", &form).await);
+
+        let card = app.cards.get(id).await.unwrap().unwrap();
+        assert_eq!(card.image_url, Some(image_url.clone()));
+        assert!(card.image().starts_with("/card-placeholder-"));
+        let body = get(&app, &format!("/cards/{id}"))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(body.contains("couldn't be fetched"), "{image_url}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn missing_covers_are_fetched_at_startup() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::build_app(&lyrion.url).await;
+    let cards = Cards::new(app.db().clone());
+    let card = |image_url: String| NewCard {
+        title: "Mix".into(),
+        subtitle: None,
+        image_url: Some(image_url),
+        playback_ref: PlaybackRef::playlist(7),
+    };
+    // One that fails must not keep the others from being fetched. Version
+    // 0.1.0 also accepted paths.
+    cards.create(card("/a.jpg".into()), None).await.unwrap();
+    let id = cards.create(card(lyrion.cover_url()), None).await.unwrap();
+
+    tokio::spawn(app.run());
+
+    for _ in 0..500 {
+        if cards.cover(id).await.unwrap().is_some() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the cover was not fetched");
 }

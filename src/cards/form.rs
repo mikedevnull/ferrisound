@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::{Card, NewCard, Pick, TagUid};
+use super::{Card, CoverSource, NewCard, Pick, TagUid};
 use crate::lyrion::PlaybackRef;
 
 pub const MAX_TITLE_CHARS: usize = 100;
@@ -50,8 +50,8 @@ impl CardForm {
             return Err("The title is too long.");
         }
         let image_url = non_empty(&self.image_url);
-        if image_url.is_some_and(|url| !is_allowed_image_url(url)) {
-            return Err("The image URL must start with http://, https:// or /.");
+        if image_url.is_some_and(|url| CoverSource::parse(url).is_none()) {
+            return Err("The image URL must start with http:// or https://.");
         }
         Ok(Details {
             title,
@@ -99,17 +99,12 @@ impl CardForm {
         })
     }
 
-    /// The image to preview: the entered URL if it would be accepted.
+    /// The image to preview before its cover is stored: the entered URL if it
+    /// would be accepted. The browser can't load Lyrion artwork by its id.
     pub fn preview_url(&self) -> Option<&str> {
-        non_empty(&self.image_url).filter(|url| is_allowed_image_url(url))
+        non_empty(&self.image_url)
+            .filter(|url| matches!(CoverSource::parse(url), Some(CoverSource::Url(_))))
     }
-}
-
-/// Only web URLs and paths on this site: no `javascript:`, `data:` etc.
-fn is_allowed_image_url(url: &str) -> bool {
-    ["http://", "https://", "/"]
-        .iter()
-        .any(|prefix| url.starts_with(prefix))
 }
 
 fn non_empty(s: &str) -> Option<&str> {
@@ -143,12 +138,12 @@ mod tests {
         );
         let form = CardForm {
             subtitle: " Side A ".into(),
-            image_url: " /covers/mix.jpg ".into(),
+            image_url: " https://example.com/mix.jpg ".into(),
             ..form
         };
         let details = form.validate_details().unwrap();
         assert_eq!(details.subtitle, Some("Side A"));
-        assert_eq!(details.image_url, Some("/covers/mix.jpg"));
+        assert_eq!(details.image_url, Some("https://example.com/mix.jpg"));
     }
 
     #[test]
@@ -159,13 +154,14 @@ mod tests {
     }
 
     #[test]
-    fn image_url_must_be_http_or_site_relative() {
-        for url in ["http://x/a.jpg", "https://x/a.jpg", "/a.jpg"] {
+    fn image_url_must_be_http_or_lyrion_artwork() {
+        for url in ["http://x/a.jpg", "https://x/a.jpg"] {
             assert!(form("T", "", url).validate_details().is_ok(), "{url}");
             assert_eq!(form("T", "", url).preview_url(), Some(url));
         }
         for url in [
             "javascript:alert(1)",
+            "/a.jpg",
             "a.jpg",
             "ftp://x/a.jpg",
             "data:image/png,",
@@ -173,6 +169,9 @@ mod tests {
             assert!(form("T", "", url).validate_details().is_err(), "{url}");
             assert_eq!(form("T", "", url).preview_url(), None);
         }
+        let lyrion = form("T", "", "lyrion:1a2b3c4d");
+        assert!(lyrion.validate_details().is_ok());
+        assert_eq!(lyrion.preview_url(), None);
     }
 
     #[test]

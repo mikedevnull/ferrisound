@@ -57,14 +57,25 @@ pub fn placeholder_image(id: &CardId) -> &'static str {
     PLACEHOLDER_IMAGES[usize::from(first_byte) % PLACEHOLDER_IMAGES.len()]
 }
 
+/// URL of the card's stored cover, or of its placeholder. The URL changes with
+/// the cover, so browsers can cache it for good.
+fn image(id: &CardId, cover_version: Option<&str>) -> String {
+    match cover_version {
+        Some(version) => format!("/cards/{id}/cover?v={version}"),
+        None => placeholder_image(id).to_owned(),
+    }
+}
+
 /// A card: a title, subtitle and image, and what to play.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     pub id: CardId,
     pub title: String,
     pub subtitle: Option<String>,
-    /// Absolute URL or site-relative path to the cover image.
+    /// Where the cover comes from, see [`CoverSource`](super::CoverSource).
     pub image_url: Option<String>,
+    /// Version of the stored cover; `None` if there is none.
+    pub cover_version: Option<String>,
     /// What to play when one of the card's tags is put on a reader.
     pub playback_ref: PlaybackRef,
     /// UTC; set by the database on insert.
@@ -73,10 +84,13 @@ pub struct Card {
 
 impl Card {
     /// The card's image, or its placeholder.
-    pub fn image(&self) -> &str {
-        self.image_url
-            .as_deref()
-            .unwrap_or_else(|| placeholder_image(&self.id))
+    pub fn image(&self) -> String {
+        image(&self.id, self.cover_version.as_deref())
+    }
+
+    /// The card should have a cover, but it couldn't be fetched (yet).
+    pub fn cover_missing(&self) -> bool {
+        self.image_url.is_some() && self.cover_version.is_none()
     }
 }
 
@@ -86,16 +100,15 @@ pub struct CardSummary {
     pub id: CardId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub image_url: Option<String>,
+    /// Version of the stored cover; `None` if there is none.
+    pub cover_version: Option<String>,
     pub tag_count: i64,
 }
 
 impl CardSummary {
     /// The card's image, or its placeholder.
-    pub fn image(&self) -> &str {
-        self.image_url
-            .as_deref()
-            .unwrap_or_else(|| placeholder_image(&self.id))
+    pub fn image(&self) -> String {
+        image(&self.id, self.cover_version.as_deref())
     }
 }
 
@@ -111,6 +124,7 @@ pub struct Owner {
 pub struct NewCard {
     pub title: String,
     pub subtitle: Option<String>,
+    /// See [`Card::image_url`].
     pub image_url: Option<String>,
     pub playback_ref: PlaybackRef,
 }
@@ -122,6 +136,7 @@ pub struct Pick {
     pub playback_ref: PlaybackRef,
     pub title: String,
     pub subtitle: Option<String>,
+    /// See [`Card::image_url`].
     pub image_url: Option<String>,
 }
 
@@ -168,11 +183,14 @@ mod tests {
             id: id("01000000-0000-4000-8000-000000000001"),
             title: "Morning Mix".into(),
             subtitle: None,
-            image_url: None,
+            cover_version: None,
             tag_count: 0,
         };
         assert_eq!(card.image(), "/card-placeholder-2.webp");
-        card.image_url = Some("/covers/mix.jpg".into());
-        assert_eq!(card.image(), "/covers/mix.jpg");
+        card.cover_version = Some("1f".into());
+        assert_eq!(
+            card.image(),
+            "/cards/01000000-0000-4000-8000-000000000001/cover?v=1f"
+        );
     }
 }

@@ -114,7 +114,9 @@ pub struct NewCardPage {
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
     pub(crate) error: Option<&'static str>,
-    /// Shown while the image URL is empty.
+    /// The image to show at first.
+    pub(crate) preview: String,
+    /// Shown while there is no image.
     pub(crate) placeholder: &'static str,
     /// Back to the picker, keeping the tag to link.
     pub(crate) picker_url: String,
@@ -133,7 +135,9 @@ pub struct CardPage {
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
     pub(crate) error: Option<&'static str>,
-    /// Shown while the image URL is empty.
+    /// The image to show at first.
+    pub(crate) preview: String,
+    /// Shown while there is no image.
     pub(crate) placeholder: &'static str,
     pub(crate) tags: CardTags,
     pub(crate) max_title_chars: usize,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO card_cover (card_id, version, image)\n             SELECT id, ?, ? FROM card WHERE id = ? AND image_url = ?\n             ON CONFLICT (card_id) DO UPDATE SET version = excluded.version, image = excluded.image",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "97eca66c234b7ce16674314ba3be781c492fc44488b5c0befc70f2b9dbde754a"
+}

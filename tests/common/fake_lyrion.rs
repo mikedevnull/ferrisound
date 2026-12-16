@@ -8,6 +8,7 @@ use std::{
 };
 
 use actix_web::{App, HttpResponse, HttpServer, dev::ServerHandle, web};
+use image::{ImageFormat, Rgb, RgbImage};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -62,6 +63,17 @@ fn result(state: &Mutex<State>, request: &Value) -> Value {
     }
 }
 
+/// A 600 × 300 PNG, despite the URL: Lyrion also serves the original format.
+async fn cover() -> HttpResponse {
+    let mut png = std::io::Cursor::new(Vec::new());
+    RgbImage::from_pixel(600, 300, Rgb([200, 30, 30]))
+        .write_to(&mut png, ImageFormat::Png)
+        .unwrap();
+    HttpResponse::Ok()
+        .content_type("image/png")
+        .body(png.into_inner())
+}
+
 #[allow(dead_code)] // not every test binary uses every method
 impl FakeLyrion {
     pub fn spawn() -> std::io::Result<Self> {
@@ -74,16 +86,18 @@ impl FakeLyrion {
         let server_state = state.clone();
         let server = HttpServer::new(move || {
             let state = server_state.clone();
-            App::new().route(
-                "/jsonrpc.js",
-                web::post().to(move |request: web::Json<Value>| {
-                    let state = state.clone();
-                    async move {
-                        tokio::time::sleep(delay).await;
-                        HttpResponse::Ok().json(json!({ "result": result(&state, &request) }))
-                    }
-                }),
-            )
+            App::new()
+                .route("/music/1a2b3c4d/cover.jpg", web::get().to(cover))
+                .route(
+                    "/jsonrpc.js",
+                    web::post().to(move |request: web::Json<Value>| {
+                        let state = state.clone();
+                        async move {
+                            tokio::time::sleep(delay).await;
+                            HttpResponse::Ok().json(json!({ "result": result(&state, &request) }))
+                        }
+                    }),
+                )
         })
         .workers(1)
         .disable_signals()
@@ -93,6 +107,11 @@ impl FakeLyrion {
         let handle = server.handle();
         tokio::spawn(server);
         Ok(Self { url, handle, state })
+    }
+
+    /// Where its one artwork is, with the cover id `1a2b3c4d`.
+    pub fn cover_url(&self) -> String {
+        format!("{}/music/1a2b3c4d/cover.jpg", self.url)
     }
 
     /// The commands sent to `player` so far, each joined with spaces.

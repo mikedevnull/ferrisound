@@ -253,6 +253,7 @@ mod tests {
 
     fn card(playlist: u32) -> Card {
         Card {
+            cover_version: None,
             id: CardId::new(),
             title: format!("Bedtime Story {playlist}"),
             subtitle: None,

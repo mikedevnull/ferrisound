@@ -39,7 +39,8 @@ base64 = "0.23"
 config = { version = "0.15", default-features = false, features = ["toml"] }
 dotenvy = "0.15"
 getrandom = "0.4"
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde-aux = { version = "4", default-features = false }
 serde_json = "1"
