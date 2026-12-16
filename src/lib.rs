@@ -3,6 +3,7 @@
 //! The binary (`src/main.rs`) is a thin wrapper; everything lives in this
 //! library so integration tests can spin up a real server.
 
+mod api_info;
 mod assets;
 pub mod cards;
 pub mod config;
