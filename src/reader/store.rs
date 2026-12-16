@@ -6,7 +6,8 @@ use uuid::{Uuid, fmt::Hyphenated};
 use super::token::{ReaderToken, TokenHash};
 use crate::lyrion::PlayerId;
 
-/// Primary key of a reader. Internal: the reader device itself only knows its token.
+/// Primary key of a reader. The reader device authenticates with its token; it
+/// only learns its id from `GET /api/v1/reader/me`, for display and logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 pub struct ReaderId(Hyphenated);

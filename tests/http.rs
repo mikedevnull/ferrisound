@@ -353,6 +353,60 @@ async fn invalid_reports_are_rejected() {
     assert!(status(&app, &id).await.contains("Not connected"));
 }
 
+async fn me(app: &common::TestApp, auth: Option<&str>) -> reqwest::Response {
+    let mut request = reqwest::Client::new().get(format!("{}/api/v1/reader/me", app.base_url));
+    if let Some(auth) = auth {
+        request = request.header("authorization", auth);
+    }
+    request.send().await.unwrap()
+}
+
+#[tokio::test]
+async fn readers_can_check_their_token() {
+    let app = common::spawn_app().await;
+    let (id, token) = create_reader_with_token(&app).await;
+
+    let res = me(&app, Some(&format!("Bearer {token}"))).await;
+    assert_eq!(res.status(), reqwest::StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/json");
+    let body: serde_json::Value = res.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({ "id": id, "label": "Kitchen" }));
+
+    // Checking isn't reporting: the reader doesn't show as online.
+    assert!(status(&app, &id).await.contains("Not connected"));
+}
+
+#[tokio::test]
+async fn token_check_rejects_bad_tokens() {
+    let app = common::spawn_app().await;
+    let (_, token) = create_reader_with_token(&app).await;
+
+    for auth in [
+        None,
+        Some("Bearer fs_wrong".to_owned()),
+        Some(format!("Basic {token}")),
+        Some(token.clone()),
+    ] {
+        let res = me(&app, auth.as_deref()).await;
+        assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED, "{auth:?}");
+        assert_eq!(res.headers()["www-authenticate"], "Bearer");
+    }
+
+    // A token from before a regenerate stops working; the new one works.
+    let reader = app.readers.list().await.unwrap().remove(0);
+    let new = app
+        .readers
+        .regenerate_token(reader.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let res = me(&app, Some(&format!("Bearer {token}"))).await;
+    assert_eq!(res.status(), reqwest::StatusCode::UNAUTHORIZED);
+    assert_eq!(res.headers()["www-authenticate"], "Bearer");
+    let res = me(&app, Some(&format!("Bearer {}", new.as_str()))).await;
+    assert_eq!(res.status(), reqwest::StatusCode::OK);
+}
+
 // ---- cards -----------------------------------------------------------------------
 
 #[tokio::test]

@@ -5,6 +5,7 @@ use ferrisound::{
     Application, Settings,
     cards::{CardId, Cards, NewCard},
     lyrion::PlaybackRef,
+    reader::Readers,
 };
 
 /// A running server on a random port backed by an in-memory database.
@@ -12,6 +13,8 @@ pub struct TestApp {
     pub base_url: String,
     /// The app's own store, to set up and check data directly.
     pub cards: Cards,
+    #[allow(dead_code)] // not every test binary uses it
+    pub readers: Readers,
 }
 
 impl TestApp {
@@ -46,6 +49,11 @@ pub async fn spawn_app_with_lyrion(lyrion_url: &str) -> TestApp {
     let app = Application::build(settings).await.expect("build app");
     let base_url = format!("http://127.0.0.1:{}", app.port());
     let cards = Cards::new(app.db().clone());
+    let readers = Readers::new(app.db().clone());
     tokio::spawn(app.run());
-    TestApp { base_url, cards }
+    TestApp {
+        base_url,
+        cards,
+        readers,
+    }
 }
