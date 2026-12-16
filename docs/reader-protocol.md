@@ -31,6 +31,75 @@ A reader needs two settings:
 The token identifies the reader, so each reader needs its own. Keep both settings
 configurable.
 
+## Checking the settings
+
+Check both settings after setup and on every boot, before the first report, and
+tell the user what is wrong. This takes two requests.
+
+**1. Is this a ferrisound server?** `GET /api/info` needs no token:
+
+```http
+GET /api/info HTTP/1.1
+Host: ferrisound.local:8080
+```
+
+```json
+{ "service": "ferrisound", "version": "0.2.0", "api": [1] }
+```
+
+| Field | Description |
+|---|---|
+| `service` | Always `"ferrisound"`. Match on this field |
+| `version` | Server version, for display only. Don't parse it |
+| `api` | Supported reader-API major versions, as integers. This protocol is version `1` |
+
+`/api/info` has no version in its path and stays where it is when new API
+versions arrive.
+
+**2. Is the token valid?** `GET /api/v1/reader/me` with the token:
+
+```http
+GET /api/v1/reader/me HTTP/1.1
+Host: ferrisound.local:8080
+Authorization: Bearer fs_...
+```
+
+```json
+{ "id": "6f1c…", "label": "Living room" }
+```
+
+The label is the reader's name in the web interface. Show it in setup pages
+and logs, for example "Connected as *Living room*". Ignore fields you don't
+know. This request is not a report: it doesn't make the reader show as online
+and doesn't count as its first state.
+
+**Results:**
+
+| Reader sees | Meaning |
+|---|---|
+| No connection / timeout | Server not reachable |
+| `GET /api/info` → 404, not JSON, or `service` isn't `ferrisound` | Wrong URL, or not a ferrisound server |
+| `/api/info` doesn't list API `1` | Server version incompatible |
+| `GET /api/v1/reader/me` → `401` | Token missing or invalid |
+| `GET /api/v1/reader/me` → `403` | Token known, but the reader isn't allowed. Show it separately from `401` |
+| `GET /api/v1/reader/me` → `200` | All good, and the reader learns its label |
+
+ferrisound before 0.2 answers `404` on `/api/info`, so show "not a ferrisound
+server, or ferrisound older than 0.2" in that case. The server currently never
+answers `403`; it is reserved for later, for example for disabled readers.
+
+Keep retrying a server that isn't reachable, with the same [backoff as
+reports](#retries): the reader may start before the server, for example after
+a power cut. Only treat "wrong server", "incompatible" and "token rejected" as
+setup errors.
+
+By hand with curl:
+
+```sh
+curl -i http://localhost:8080/api/info
+curl -i http://localhost:8080/api/v1/reader/me -H "Authorization: Bearer $TOKEN"
+```
+
 ## Reporting the state
 
 ```http
@@ -61,6 +130,7 @@ but the server also accepts the request without it. The body may be at most
 |---|---|---|
 | Any `2xx` | State accepted | Nothing. Reports again after 30 seconds or on the next change |
 | `401 Unauthorized` | Token missing or not valid, for example because the reader was deleted | Signals an error. Tries again after 30 seconds or on the next change |
+| `403 Forbidden` | Token known, but the reader isn't allowed. Not used yet | Signals an error. Tries again after 30 seconds or on the next change |
 | Any other `4xx` | The request is wrong, usually a bug in the reader | Signals an error. Tries again after 30 seconds or on the next change |
 | `5xx`, timeout or no connection | Temporary problem | [Retries](#retries) |
 
@@ -138,7 +208,8 @@ Treat the token like a password and don't write it to logs.
 
 ## Trying it without hardware
 
-The reader simulator follows this protocol, including heartbeats and retries:
+The reader simulator follows this protocol, including heartbeats and retries.
+On startup it checks its settings and prints the result:
 
 ```sh
 just reader --token fs_...   # or set FERRISOUND_READER_TOKEN in .env
