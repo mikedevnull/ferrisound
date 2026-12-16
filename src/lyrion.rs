@@ -46,6 +46,8 @@ pub enum LyrionClientError {
     CoverTooLarge,
 }
 
+const PLAYLIST_PREFIX: &str = "playlist_id:";
+
 /// What a scanned tag should play, in the backend's own addressing scheme,
 /// e.g. `album_id:42` or `playlist_id:7` for Lyrion's `playlistcontrol`.
 /// Opaque outside this module.
@@ -62,7 +64,12 @@ impl PlaybackRef {
     /// Play a saved playlist.
     #[must_use]
     pub fn playlist(id: u32) -> Self {
-        Self(format!("playlist_id:{id}"))
+        Self(format!("{PLAYLIST_PREFIX}{id}"))
+    }
+
+    /// The playlist it plays, if it is one.
+    fn playlist_id(&self) -> Option<u32> {
+        self.0.strip_prefix(PLAYLIST_PREFIX)?.parse().ok()
     }
 
     #[must_use]
@@ -197,6 +204,30 @@ struct PlaylistList {
 }
 
 #[derive(Debug, Deserialize)]
+struct PlaylistTracks {
+    #[serde(default)]
+    playlisttracks_loop: Vec<PlaylistTrack>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaylistTrack {
+    /// Missing if the track has no artwork. Not required to be a string: one
+    /// odd track must not hide the artwork of the others.
+    #[serde(default)]
+    artwork_track_id: serde_json::Value,
+}
+
+impl PlaylistTrack {
+    fn cover(&self) -> Option<CoverId> {
+        match &self.artwork_track_id {
+            serde_json::Value::String(id) => CoverId::new(id),
+            serde_json::Value::Number(id) => CoverId::new(&id.to_string()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct ArtistList {
     #[serde(default)]
     count: u32,
@@ -254,7 +285,8 @@ pub struct Artist {
     pub name: String,
 }
 
-/// A saved playlist. Lyrion has no artwork for playlists.
+/// A saved playlist. Lyrion has no artwork for playlists, only for their
+/// tracks, see [`LyrionApi::find_cover`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Playlist {
     pub id: u32,
@@ -334,6 +366,13 @@ pub trait LyrionApi {
         &self,
         player: &PlayerId,
     ) -> impl Future<Output = Result<PlayerMode, LyrionClientError>> + Send;
+
+    /// An artwork for `playback`: for a playlist, that of the first track that
+    /// has any (among the first 1000). `None` if there is none.
+    fn find_cover(
+        &self,
+        playback: &PlaybackRef,
+    ) -> impl Future<Output = Result<Option<CoverId>, LyrionClientError>> + Send;
 
     /// The image file of an artwork, in its original size and format.
     fn cover(
@@ -497,6 +536,24 @@ impl LyrionApi for LyrionClient {
         Ok(status.mode)
     }
 
+    #[tracing::instrument(level = "debug", skip(self, playback), fields(%playback), err)]
+    async fn find_cover(
+        &self,
+        playback: &PlaybackRef,
+    ) -> Result<Option<CoverId>, LyrionClientError> {
+        let Some(id) = playback.playlist_id() else {
+            return Ok(None);
+        };
+        let id = format!("{PLAYLIST_PREFIX}{id}");
+        let tracks: PlaylistTracks = self
+            .request("", &["playlists", "tracks", "0", "1000", &id, "tags:J"])
+            .await?;
+        Ok(tracks
+            .playlisttracks_loop
+            .iter()
+            .find_map(PlaylistTrack::cover))
+    }
+
     #[tracing::instrument(level = "debug", skip(self, id), fields(%id), err)]
     async fn cover(&self, id: &CoverId) -> Result<Vec<u8>, LyrionClientError> {
         let url = self.base.join(&format!("music/{id}/cover.jpg"))?;
@@ -644,6 +701,58 @@ mod tests {
             log.lock().unwrap()[0],
             json!({"id": 1, "method": "slim.request", "params": ["", ["playlists", "0", "1000"]]})
         );
+    }
+
+    #[tokio::test]
+    async fn finds_the_first_artwork_of_a_playlist() {
+        // Shape of a real response, with made-up titles and ids.
+        let (client, log) = client_for(
+            StatusCode::OK,
+            json!({"id": 1, "result": {
+            "count": 5, "__playlistTitle": "Morning Mix",
+            "playlisttracks_loop": [
+                {"playlist index": "0", "id": 1, "title": "One"},
+                {"playlist index": "1", "id": 2, "title": "Two", "artwork_track_id": null},
+                {"playlist index": "2", "id": 3, "title": "Three", "artwork_track_id": ""},
+                {"playlist index": "3", "id": 4, "title": "Four", "artwork_track_id": "1a2b3c4d"},
+                {"playlist index": "4", "id": 5, "title": "Five", "artwork_track_id": "5e6f7a8b"}
+            ]}}),
+        )
+        .await;
+
+        let cover = client.find_cover(&PlaybackRef::playlist(7)).await.unwrap();
+
+        assert_eq!(cover, CoverId::new("1a2b3c4d"));
+        assert_eq!(
+            log.lock().unwrap()[0]["params"],
+            json!([
+                "",
+                [
+                    "playlists",
+                    "tracks",
+                    "0",
+                    "1000",
+                    "playlist_id:7",
+                    "tags:J"
+                ]
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn finds_no_artwork() {
+        // Also Lyrion's answer for a playlist that doesn't exist.
+        let (client, log) =
+            client_for(StatusCode::OK, json!({"id": 1, "result": {"count": 0}})).await;
+
+        let playlist = client.find_cover(&PlaybackRef::playlist(7)).await;
+        assert_eq!(playlist.unwrap(), None);
+        // Anything else isn't looked up.
+        for other in ["album_id:42", "playlist_id:x", "7"] {
+            let cover = client.find_cover(&PlaybackRef::new(other)).await;
+            assert_eq!(cover.unwrap(), None, "{other}");
+        }
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     #[test]
