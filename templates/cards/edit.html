@@ -16,6 +16,13 @@
     <form method="post" action="/cards/{{ card.id }}" class="card-body gap-4">
       {% include "cards/_error.html" %}
 
+      {% if card.cover_missing() && error.is_none() %}
+      <div role="status" class="alert alert-warning alert-soft">
+        <span>The image couldn't be fetched, so the card shows a placeholder. Check the image URL, or save again to
+          retry.</span>
+      </div>
+      {% endif %}
+
       {% include "cards/_details.html" %}
 
       <div class="card-actions items-center mt-2">

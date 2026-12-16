@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id: CardId\", c.title, c.subtitle, c.image_url,\n                      COUNT(t.uid) AS \"tag_count!: i64\"\n               FROM card c LEFT JOIN card_tag t ON t.card_id = c.id\n               GROUP BY c.id\n               ORDER BY c.title COLLATE NOCASE, c.id",
+  "query": "SELECT c.id AS \"id: CardId\", c.title, c.subtitle,\n                      v.version AS \"cover_version?\",\n                      COUNT(t.uid) AS \"tag_count!: i64\"\n               FROM card c LEFT JOIN card_tag t ON t.card_id = c.id\n                           LEFT JOIN card_cover v ON v.card_id = c.id\n               GROUP BY c.id\n               ORDER BY c.title COLLATE NOCASE, c.id",
   "describe": {
     "columns": [
       {
@@ -37,13 +37,13 @@
         }
       },
       {
-        "name": "image_url",
+        "name": "cover_version?",
         "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "card",
-            "name": "image_url"
+            "table": "card_cover",
+            "name": "version"
           }
         }
       },
@@ -65,5 +65,5 @@
       false
     ]
   },
-  "hash": "7c74b2f9b5fa9ffaa69a40fb842a35d342bdc2e4861ac59ac3ef0a4245fc927a"
+  "hash": "85f30b2be87f8cb7ea6c5be00ad71ef7d514702398457de78726cdd46641b423"
 }

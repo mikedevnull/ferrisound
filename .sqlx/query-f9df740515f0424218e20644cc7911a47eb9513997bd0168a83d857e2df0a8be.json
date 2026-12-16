@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: CardId\", title, subtitle, image_url,\n                      playback_ref AS \"playback_ref: PlaybackRef\",\n                      created_at AS \"created_at: PrimitiveDateTime\"\n               FROM card WHERE id = ?",
+  "query": "SELECT c.id AS \"id: CardId\", c.title, c.subtitle, c.image_url,\n                      v.version AS \"cover_version?\",\n                      c.playback_ref AS \"playback_ref: PlaybackRef\",\n                      c.created_at AS \"created_at: PrimitiveDateTime\"\n               FROM card c LEFT JOIN card_cover v ON v.card_id = c.id\n               WHERE c.id = ?",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "playback_ref: PlaybackRef",
+        "name": "cover_version?",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card_cover",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "playback_ref: PlaybackRef",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "created_at: PrimitiveDateTime",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -78,9 +89,10 @@
       false,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "afb5cfc96d51d12fe0cf6611d3f4a3757abf70266cabcd919c2b35c5a43f3ccf"
+  "hash": "f9df740515f0424218e20644cc7911a47eb9513997bd0168a83d857e2df0a8be"
 }

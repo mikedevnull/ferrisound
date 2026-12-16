@@ -81,7 +81,7 @@ async fn reader_state(
     };
     Ok(match cards.find_by_uid(&uid).await? {
         Some(card) => ReaderState::Active {
-            image_url: card.image().to_owned(),
+            image_url: card.image(),
             title: card.title,
             subtitle: card.subtitle.unwrap_or_default(),
             uid: uid.to_string(),

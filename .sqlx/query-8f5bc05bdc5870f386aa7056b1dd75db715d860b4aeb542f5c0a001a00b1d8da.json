@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: CardId\", image_url AS \"source!\" FROM card\n               WHERE image_url IS NOT NULL AND id NOT IN (SELECT card_id FROM card_cover)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: CardId",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "source!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card",
+            "name": "image_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "8f5bc05bdc5870f386aa7056b1dd75db715d860b4aeb542f5c0a001a00b1d8da"
+}

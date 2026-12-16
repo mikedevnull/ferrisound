@@ -1,14 +1,14 @@
 use std::time::Instant;
 
 use actix_web::{
-    CustomizeResponder, Either, HttpResponse, Responder,
-    http::StatusCode,
+    CustomizeResponder, Either, HttpRequest, HttpResponse, Responder,
+    http::{StatusCode, header},
     web::{self, Data, Form, Path, Query, Redirect, ServiceConfig},
 };
 use serde::Deserialize;
 
 use super::{
-    Card, CardId, Cards, Pick, TagUid,
+    Card, CardId, Cards, Cover, Covers, Pick, TagUid,
     card::{PLACEHOLDER_IMAGES, placeholder_image},
     form::{CardForm, MAX_TITLE_CHARS},
     notice::{Done, DoneQuery},
@@ -19,6 +19,7 @@ use super::{
     },
 };
 use crate::{
+    assets::is_fresh,
     error::WebError,
     lyrion::{LyrionApi, LyrionClient, PlaybackRef},
     reader::{LiveReaders, Readers},
@@ -175,6 +176,10 @@ fn new_card_page(form: CardForm, error: Option<&'static str>) -> NewCardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
         picker_url: new_card_picker_url(uid.as_ref()),
+        preview: form
+            .preview_url()
+            .unwrap_or(PLACEHOLDER_IMAGES[0])
+            .to_owned(),
         form,
         error,
         placeholder: PLACEHOLDER_IMAGES[0],
@@ -198,6 +203,7 @@ async fn new_card_form(form: Query<CardForm>) -> Either<NewCardPage, Redirect> {
 async fn create_card(
     form: Form<CardForm>,
     cards: Data<Cards>,
+    covers: Data<Covers>,
 ) -> Result<Either<Redirect, CustomizeResponder<NewCardPage>>, WebError> {
     let form = form.into_inner();
     let (card, uid) = match form.validate_new() {
@@ -211,6 +217,7 @@ async fn create_card(
         }
     };
     let id = cards.create(card, uid.as_ref()).await?;
+    covers.fetch_for(id).await?;
     Ok(Either::Left(
         Redirect::to(Done::Created.url(&format!("/cards/{id}"))).see_other(),
     ))
@@ -244,10 +251,17 @@ fn card_page(
     tags: CardTags,
     notice: Option<String>,
 ) -> CardPage {
+    let placeholder = placeholder_image(&card.id);
+    let preview = if form.image_url.trim() == card.image_url.as_deref().unwrap_or_default() {
+        card.image()
+    } else {
+        form.preview_url().unwrap_or(placeholder).to_owned()
+    };
     CardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
-        placeholder: placeholder_image(&card.id),
+        preview,
+        placeholder,
         card,
         form,
         error,
@@ -297,6 +311,7 @@ async fn update_card(
     id: Path<String>,
     form: Form<CardForm>,
     cards: Data<Cards>,
+    covers: Data<Covers>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
 ) -> Result<Either<Redirect, CustomizeResponder<CardPage>>, WebError> {
@@ -319,6 +334,7 @@ async fn update_card(
     if !updated {
         return Err(WebError::NotFound);
     }
+    covers.fetch_for(card.id).await?;
     Ok(Either::Left(
         Redirect::to(Done::Saved.url(&format!("/cards/{}", card.id))).see_other(),
     ))
@@ -347,6 +363,7 @@ async fn update_playback(
     id: Path<String>,
     form: Form<CardForm>,
     cards: Data<Cards>,
+    covers: Data<Covers>,
 ) -> Result<Redirect, WebError> {
     let id = parse_id(&id)?;
     // The picker submits these from hidden fields; anything invalid is a bug
@@ -355,7 +372,51 @@ async fn update_playback(
     if !cards.update_playback(id, pick).await? {
         return Err(WebError::NotFound);
     }
+    covers.fetch_for(id).await?;
     Ok(Redirect::to(Done::PlaylistChanged.url(&format!("/cards/{id}"))).see_other())
+}
+
+/// The `?v=` of a cover URL, see [`Card::image`].
+#[derive(Debug, Default, Deserialize)]
+struct CoverQuery {
+    #[serde(default)]
+    v: String,
+}
+
+/// A card's stored cover. Cards without one have a placeholder elsewhere, so
+/// this is a 404 for them.
+async fn show_cover(
+    req: HttpRequest,
+    id: Path<String>,
+    query: Query<CoverQuery>,
+    cards: Data<Cards>,
+) -> Result<HttpResponse, WebError> {
+    let cover = cards
+        .cover(parse_id(&id)?)
+        .await?
+        .ok_or(WebError::NotFound)?;
+    let etag = format!("\"{}\"", cover.version);
+    // A URL with the version never gets another image. Without it (or with an
+    // outdated one), the browser has to ask every time.
+    let cache_control = if query.v == cover.version {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    let fresh = is_fresh(&req, &etag);
+    let mut res = if fresh {
+        HttpResponse::NotModified()
+    } else {
+        HttpResponse::Ok()
+    };
+    res.insert_header((header::ETAG, etag))
+        .insert_header((header::CACHE_CONTROL, cache_control));
+    Ok(if fresh {
+        res.finish()
+    } else {
+        res.insert_header((header::CONTENT_TYPE, Cover::CONTENT_TYPE))
+            .body(cover.image)
+    })
 }
 
 /// Delete a card, then have htmx go to the list. Its tags become unknown.
@@ -450,6 +511,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
             .route("/{id}", web::get().to(show_card))
             .route("/{id}", web::post().to(update_card))
             .route("/{id}", web::delete().to(delete_card))
+            .route("/{id}/cover", web::get().to(show_cover))
             .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
             .route("/{id}/playback", web::post().to(update_playback))
             .route("/{id}/tags", web::get().to(show_card_tags))

@@ -6,7 +6,7 @@ use sqlx::SqlitePool;
 use tracing_actix_web::TracingLogger;
 
 use crate::{
-    cards::Cards,
+    cards::{Cards, Covers},
     config::Settings,
     db,
     lyrion::LyrionClient,
@@ -26,6 +26,7 @@ pub struct Application {
     address: std::net::SocketAddr,
     server: Server,
     db: SqlitePool,
+    covers: Covers,
 }
 
 /// Live reload is a dev convenience: it needs a debug build *and* `dev.hot_reload`.
@@ -55,6 +56,8 @@ impl Application {
             Cards::new(pool.clone()),
             lyrion_client.clone(),
         ));
+        let covers = Covers::new(Cards::new(pool.clone()), lyrion_client.clone())?;
+        let covers_data = Data::new(covers.clone());
         let lyrion = Data::new(lyrion_client);
 
         let listener = TcpListener::bind((settings.server.host.as_str(), settings.server.port))?;
@@ -73,6 +76,7 @@ impl Application {
                 .app_data(lyrion.clone())
                 .app_data(readers.clone())
                 .app_data(cards.clone())
+                .app_data(covers_data.clone())
                 .app_data(live.clone())
                 .app_data(playback.clone())
                 .configure(routes::init_routes)
@@ -84,6 +88,7 @@ impl Application {
             address,
             server,
             db: pool,
+            covers,
         })
     }
 
@@ -101,6 +106,12 @@ impl Application {
     }
 
     pub async fn run(self) -> std::io::Result<()> {
+        // In the background: slow or unreachable hosts must not delay the start.
+        tokio::spawn(async move {
+            if let Err(error) = self.covers.fetch_missing().await {
+                tracing::error!(?error, "could not complete missing covers");
+            }
+        });
         self.server.await
     }
 }

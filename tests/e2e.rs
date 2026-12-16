@@ -261,3 +261,51 @@ async fn card_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
     browser.close().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn card_image_preview_and_stored_cover() -> Result<(), Box<dyn std::error::Error>> {
+    let lyrion = common::FakeLyrion::spawn()?;
+    let app = common::spawn_app().await;
+    let id = app.create_card("Morning Mix", None).await;
+    let card_url = format!("{}/cards/{id}", app.base_url);
+
+    let pw = Playwright::launch().await?;
+    let browser = pw.chromium().launch().await?;
+    let page = browser.new_page().await?;
+    let image_url = page.locator("#image_url");
+    let preview = page.locator("#image-preview");
+    page.goto(&card_url, None).await?;
+
+    // An image the browser can't load is replaced by the placeholder.
+    let placeholder = ferrisound::cards::placeholder_image(&id);
+    image_url.fill("http://127.0.0.1:1/a.jpg", None).await?;
+    image_url.blur().await?;
+    expect(preview.clone())
+        .to_have_attribute("src", placeholder)
+        .await?;
+
+    // The entered image is previewed, then served by ferrisound itself.
+    image_url.fill(&lyrion.cover_url(), None).await?;
+    image_url.blur().await?;
+    expect(preview.clone())
+        .to_have_attribute("src", &lyrion.cover_url())
+        .await?;
+    page.locator("button:text-is('Save')").click(None).await?;
+    expect(page.locator("#card-notice"))
+        .to_contain_text("Changes saved.")
+        .await?;
+    lyrion.stop().await;
+
+    page.goto(&format!("{}/cards/", app.base_url), None).await?;
+    let loaded: bool = page
+        .evaluate(
+            "(async () => { const img = document.querySelector(\"img[src*='/cover?v=']\"); \
+             await img.decode(); return img.naturalWidth === 512; })()",
+            (),
+        )
+        .await?;
+    assert!(loaded, "the stored cover is not shown");
+
+    browser.close().await?;
+    Ok(())
+}

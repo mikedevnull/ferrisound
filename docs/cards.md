@@ -28,6 +28,7 @@ You **link** a tag to a card. Putting the tag on a reader then plays the card.
 ```sql
 card(id, title, subtitle?, image_url?, playback_ref, created_at)
 card_tag(uid PRIMARY KEY, card_id → card ON DELETE CASCADE)
+card_cover(card_id PRIMARY KEY → card ON DELETE CASCADE, version, image)
 ```
 
 `playback_ref` is opaque to everything except the Lyrion client, for example
@@ -60,12 +61,35 @@ A generic browser for the Lyrion library is deliberately not planned.
   afterwards.
 - **Change playlist** uses the picker again and always overwrites title,
   subtitle and image with the new pick.
-- The image is an optional URL. A card without one shows one of the placeholder
+- The image is optional. A card without one shows one of the placeholder
   images bundled with ferrisound. Which one is derived from the card's id, so it
-  never changes and a grid of cards doesn't look all the same. Nothing is
-  stored. There are no image uploads.
+  never changes and a grid of cards doesn't look all the same. There are no
+  image uploads.
 - Lyrion playlists usually have no artwork, so most playlist cards start with
   the placeholder.
+
+### Covers
+
+The browser never loads a saved card's image from where it came from: it may
+not reach that host, may refuse plain HTTP on an HTTPS page, or may lack the
+password. Instead, the server fetches the image once and keeps its own copy.
+
+- `image_url` says where the image comes from: an `http://` or `https://` URL,
+  or `lyrion:<cover id>` for Lyrion artwork. A picker puts the latter into its
+  pick. The server fetches it through the configured Lyrion URL, including a
+  user name and password in that URL, so no Lyrion address is stored.
+- Saving a card fetches its image if there is no cover yet. The server scales it
+  down to fit 512 × 512 px and stores it as JPEG in `card_cover`.
+- If that fails, the card is saved anyway and shows its placeholder. Its page
+  says so. Saving again retries, and so does every server start.
+- Changing or removing `image_url` deletes the stored cover, and so does
+  deleting the card. Saving with the same `image_url` keeps it, even if the
+  image has changed at its source.
+- `GET /cards/{id}/cover` serves the cover. Pages link it with its version
+  (`?v=…`), so browsers can cache it for good.
+- The server fetches any URL that someone enters, also from the local network.
+  Only what decodes as a JPEG, PNG, GIF or WebP image is stored, and size and
+  time are limited.
 
 ## Pages
 
@@ -136,13 +160,13 @@ logged.
   something else on it in between, putting the tag back resumes that.
 - There is no setup mode. If you put a linked tag on a reader to relink it, it
   plays its current card as usual.
-- Managing cards keeps working while Lyrion is offline. Only the picker and
-  playing need Lyrion.
+- Managing cards keeps working while Lyrion is offline, and stored covers still
+  show. Only the picker, playing and fetching Lyrion artwork need Lyrion.
 
 ## Later
 
 - Album and artist pickers.
-- Proxying Lyrion artwork through ferrisound, because the Lyrion host may not be
-  reachable from the browser. Albums need this, playlists don't.
+- A preview of Lyrion artwork in the form for a new card. Until it is saved, the
+  form shows the placeholder. Albums need this, playlists don't.
 - A setup mode per reader that suppresses playback, if relinking turns out to
   be annoying.

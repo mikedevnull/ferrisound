@@ -62,11 +62,7 @@ public_files! {
 /// that into a cheap 304 while the file is unchanged, and a fresh copy once it isn't.
 async fn serve(req: HttpRequest, body: &'static [u8], content_type: &'static str) -> HttpResponse {
     let etag = format!("\"{:016x}\"", fnv1a(body));
-    let fresh = req
-        .headers()
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    let fresh = is_fresh(&req, &etag);
 
     let mut res = if fresh {
         HttpResponse::NotModified()
@@ -81,6 +77,14 @@ async fn serve(req: HttpRequest, body: &'static [u8], content_type: &'static str
         res.insert_header((header::CONTENT_TYPE, content_type))
             .body(body)
     }
+}
+
+/// Whether the browser already has the version with this ETag.
+pub fn is_fresh(req: &HttpRequest, etag: &str) -> bool {
+    req.headers()
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
 }
 
 /// FNV-1a: tiny, dependency-free content hash for ETags (not cryptographic).
