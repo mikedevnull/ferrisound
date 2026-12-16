@@ -21,7 +21,7 @@ use super::{
 use crate::{
     assets::is_fresh,
     error::WebError,
-    lyrion::{LyrionApi, LyrionClient, PlaybackRef},
+    lyrion::{CoverId, LyrionApi, LyrionClient, PlaybackRef},
     reader::{LiveReaders, Readers},
     routes::Page,
 };
@@ -178,8 +178,7 @@ fn new_card_page(form: CardForm, error: Option<&'static str>) -> NewCardPage {
         picker_url: new_card_picker_url(uid.as_ref()),
         preview: form
             .preview_url()
-            .unwrap_or(PLACEHOLDER_IMAGES[0])
-            .to_owned(),
+            .unwrap_or_else(|| PLACEHOLDER_IMAGES[0].to_owned()),
         form,
         error,
         placeholder: PLACEHOLDER_IMAGES[0],
@@ -255,7 +254,7 @@ fn card_page(
     let preview = if form.image_url.trim() == card.image_url.as_deref().unwrap_or_default() {
         card.image()
     } else {
-        form.preview_url().unwrap_or(placeholder).to_owned()
+        form.preview_url().unwrap_or_else(|| placeholder.to_owned())
     };
     CardPage {
         version: env!("CARGO_PKG_VERSION"),
@@ -374,6 +373,16 @@ async fn update_playback(
     }
     covers.fetch_for(id).await?;
     Ok(Redirect::to(Done::PlaylistChanged.url(&format!("/cards/{id}"))).see_other())
+}
+
+/// Lyrion artwork, to preview it before a card with it is saved.
+async fn show_artwork(id: Path<String>, covers: Data<Covers>) -> Result<HttpResponse, WebError> {
+    let id = CoverId::new(&id).ok_or(WebError::NotFound)?;
+    let cover = covers.preview(id).await.ok_or(WebError::NotFound)?;
+    Ok(HttpResponse::Ok()
+        .insert_header((header::CONTENT_TYPE, Cover::CONTENT_TYPE))
+        .insert_header((header::CACHE_CONTROL, "private, max-age=3600"))
+        .body(cover.image))
 }
 
 /// The `?v=` of a cover URL, see [`Card::image`].
@@ -505,6 +514,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
             // Before `/{id}`, which would match them too.
             .route("/new", web::get().to(new_card_picker::<LyrionClient>))
             .route("/new/form", web::get().to(new_card_form))
+            .route("/artwork/{id}", web::get().to(show_artwork))
             .route("/unknown-tags", web::get().to(show_unknown_tags))
             .route("/link/{uid}", web::get().to(link_tag_page))
             .route("/link/{uid}", web::post().to(link_tag_to_card))

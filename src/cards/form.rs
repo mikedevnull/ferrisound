@@ -100,10 +100,14 @@ impl CardForm {
     }
 
     /// The image to preview before its cover is stored: the entered URL if it
-    /// would be accepted. The browser can't load Lyrion artwork by its id.
-    pub fn preview_url(&self) -> Option<&str> {
-        non_empty(&self.image_url)
-            .filter(|url| matches!(CoverSource::parse(url), Some(CoverSource::Url(_))))
+    /// would be accepted. The browser can't load Lyrion artwork itself, so
+    /// ferrisound passes it on.
+    pub fn preview_url(&self) -> Option<String> {
+        let image_url = non_empty(&self.image_url)?;
+        Some(match CoverSource::parse(image_url)? {
+            CoverSource::Url(_) => image_url.to_owned(),
+            CoverSource::Lyrion(id) => format!("/cards/artwork/{id}"),
+        })
     }
 }
 
@@ -157,7 +161,7 @@ mod tests {
     fn image_url_must_be_http_or_lyrion_artwork() {
         for url in ["http://x/a.jpg", "https://x/a.jpg"] {
             assert!(form("T", "", url).validate_details().is_ok(), "{url}");
-            assert_eq!(form("T", "", url).preview_url(), Some(url));
+            assert_eq!(form("T", "", url).preview_url().as_deref(), Some(url));
         }
         for url in [
             "javascript:alert(1)",
@@ -171,7 +175,10 @@ mod tests {
         }
         let lyrion = form("T", "", "lyrion:1a2b3c4d");
         assert!(lyrion.validate_details().is_ok());
-        assert_eq!(lyrion.preview_url(), None);
+        assert_eq!(
+            lyrion.preview_url().as_deref(),
+            Some("/cards/artwork/1a2b3c4d")
+        );
     }
 
     #[test]

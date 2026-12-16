@@ -1160,6 +1160,23 @@ async fn picked_lyrion_artwork_is_fetched_by_its_id() {
 }
 
 #[tokio::test]
+async fn lyrion_artwork_can_be_previewed() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+
+    let res = get(&app, "/cards/artwork/1a2b3c4d").await;
+    assert!(res.status().is_success());
+    assert_eq!(res.headers()["content-type"], "image/jpeg");
+    let image = image::load_from_memory(&res.bytes().await.unwrap()).unwrap();
+    assert_eq!((image.width(), image.height()), (512, 256));
+
+    for id in ["ffff", "a%2Fb", "%2E%2E%2Fx"] {
+        let res = get(&app, &format!("/cards/artwork/{id}")).await;
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{id}");
+    }
+}
+
+#[tokio::test]
 async fn card_is_saved_even_if_its_image_cannot_be_fetched() {
     let lyrion = common::FakeLyrion::spawn().unwrap();
     let app = common::spawn_app_with_lyrion(&lyrion.url).await;

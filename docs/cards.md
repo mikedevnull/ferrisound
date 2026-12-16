@@ -85,6 +85,9 @@ password. Instead, the server fetches the image once and keeps its own copy.
 - Changing or removing `image_url` deletes the stored cover, and so does
   deleting the card. Saving with the same `image_url` keeps it, even if the
   image has changed at its source.
+- Before saving, the form previews an entered URL directly. Lyrion artwork goes
+  through `GET /cards/artwork/{cover id}`, because the browser may not be able
+  to load it from Lyrion.
 - `GET /cards/{id}/cover` serves the cover. Pages link it with its version
   (`?v=…`), so browsers can cache it for good.
 - The server fetches any URL that someone enters, also from the local network.

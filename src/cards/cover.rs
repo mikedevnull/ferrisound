@@ -142,6 +142,15 @@ impl Covers {
         Ok(())
     }
 
+    /// Lyrion artwork as it would be stored, to preview it. `None` if it can't
+    /// be fetched, which is only logged.
+    pub async fn preview(&self, id: CoverId) -> Option<Cover> {
+        self.fetch(&CoverSource::Lyrion(id).to_string())
+            .await
+            .inspect_err(|error| tracing::warn!(?error, "could not fetch the artwork to preview"))
+            .ok()
+    }
+
     async fn fetch_and_store(&self, id: CardId, source: &str) -> sqlx::Result<()> {
         match self.fetch(source).await {
             Ok(cover) => {
