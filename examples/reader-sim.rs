@@ -6,7 +6,9 @@
 //! Token and URL can also come from the environment (or `.env`):
 //! `FERRISOUND_READER_TOKEN` and `FERRISOUND_READER_URL`. Flags win.
 //!
-//! Type `help` at the prompt for the commands.
+//! On startup it checks the URL and token like a real reader would, see
+//! "Checking the settings" in the protocol. Type `help` at the prompt for the
+//! commands.
 
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
@@ -53,7 +55,8 @@ struct LastReport {
 fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
     let (url, token) = parse_args()?;
-    let endpoint = format!("{}/api/v1/reader/state", url.trim_end_matches('/'));
+    let base = url.trim_end_matches('/');
+    let endpoint = format!("{base}/api/v1/reader/state");
 
     let (state_tx, state_rx) = watch::channel(ReaderState {
         tag: None,
@@ -65,6 +68,12 @@ fn main() -> anyhow::Result<()> {
         .worker_threads(1)
         .enable_all()
         .build()?;
+    // A real reader keeps retrying an unreachable server; the simulator just
+    // reports the result and starts anyway, so you can try both cases.
+    println!(
+        "Checking settings: {}",
+        runtime.block_on(check_settings(base, &token))
+    );
     runtime.spawn(reporter(endpoint.clone(), token, state_rx, report_tx));
 
     println!("Simulated reader for {endpoint}. Type `help` for commands.");
@@ -185,6 +194,57 @@ fn print_status(state: &ReaderState, last: &LastReport) {
             at.elapsed().as_secs()
         ),
         None => println!("  last report: none yet"),
+    }
+}
+
+/// The setup check from the protocol: is this a compatible ferrisound server,
+/// and does it accept the token? Returns the result as a message.
+async fn check_settings(base: &str, token: &str) -> String {
+    let client = reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .expect("failed to build HTTP client");
+
+    let info = match client.get(format!("{base}/api/info")).send().await {
+        Ok(res) if res.status() == reqwest::StatusCode::OK => {
+            res.json::<serde_json::Value>().await.ok()
+        }
+        Ok(_) => None,
+        Err(e) => return format!("server not reachable ({e})"),
+    };
+    let Some(info) = info.filter(|info| info["service"] == "ferrisound") else {
+        return "wrong URL: not a ferrisound server, or ferrisound older than 0.2".into();
+    };
+    let supported = info["api"]
+        .as_array()
+        .is_some_and(|api| api.contains(&serde_json::json!(1)));
+    if !supported {
+        return format!(
+            "server version {} is incompatible: it doesn't speak reader API 1",
+            info["version"]
+        );
+    }
+
+    let res = match client
+        .get(format!("{base}/api/v1/reader/me"))
+        .bearer_auth(token)
+        .send()
+        .await
+    {
+        Ok(res) => res,
+        Err(e) => return format!("server not reachable ({e})"),
+    };
+    match res.status() {
+        reqwest::StatusCode::OK => match res.json::<serde_json::Value>().await {
+            Ok(me) => format!(
+                "all good, connected as {}",
+                me["label"].as_str().unwrap_or("?")
+            ),
+            Err(e) => format!("unexpected answer from the server ({e})"),
+        },
+        reqwest::StatusCode::UNAUTHORIZED => "token rejected: missing or invalid".into(),
+        reqwest::StatusCode::FORBIDDEN => "token known but not allowed".into(),
+        status => format!("unexpected answer from the server ({status})"),
     }
 }
 
