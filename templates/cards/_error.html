@@ -1,4 +1,4 @@
-{# Why the submitted form was rejected. Expects `error: Option<&str>` in scope. #}
+{# Why the submitted form was rejected. Expects `error: Option<Msg>` and `i18n` in scope. #}
 {% if let Some(error) = error %}
 <div role="alert" class="alert alert-error">
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
@@ -6,6 +6,6 @@
     <path stroke-linecap="round" stroke-linejoin="round"
       d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
   </svg>
-  <span>{{ error }}</span>
+  <span>{{ i18n.t(error.0) }}</span>
 </div>
 {% endif %}

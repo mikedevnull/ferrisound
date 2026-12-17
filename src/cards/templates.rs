@@ -5,7 +5,10 @@ use askama_web::WebTemplate;
 use url::form_urlencoded;
 
 use super::{Card, CardId, CardSummary, Pick, TagUid, form::CardForm, on_readers::TagOnReader};
-use crate::routes::Page;
+use crate::{
+    i18n::{I18n, Msg},
+    routes::Page,
+};
 
 /// All cards as a grid.
 #[derive(Template, WebTemplate)]
@@ -13,6 +16,7 @@ use crate::routes::Page;
 pub struct CardsPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     /// Sorted by title.
     pub(crate) cards: Vec<CardSummary>,
     pub(crate) unknown_tags: Vec<TagOnReader>,
@@ -24,6 +28,7 @@ pub struct CardsPage {
 #[derive(Template, WebTemplate)]
 #[template(path = "cards/unknown_tags.html")]
 pub struct UnknownTagsPartial {
+    pub(crate) i18n: I18n,
     pub unknown_tags: Vec<TagOnReader>,
 }
 
@@ -33,6 +38,7 @@ pub struct UnknownTagsPartial {
 pub struct LinkTagPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     pub(crate) uid: TagUid,
     /// Sorted by title.
     pub(crate) cards: Vec<CardSummary>,
@@ -52,7 +58,8 @@ pub enum PickTarget {
 pub struct PickerPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
-    pub(crate) heading: &'static str,
+    pub(crate) i18n: I18n,
+    pub(crate) heading: Msg,
     /// Where "Cancel" leads.
     pub(crate) cancel_url: String,
     /// This page again, for retrying after Lyrion was unreachable.
@@ -110,10 +117,11 @@ pub fn new_card_picker_url(uid: Option<&TagUid>) -> String {
 pub struct NewCardPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     /// The pick at first, the rejected input after an error.
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     /// The image to show at first.
     pub(crate) preview: String,
     /// Shown while there is no image.
@@ -129,12 +137,13 @@ pub struct NewCardPage {
 pub struct CardPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
+    pub(crate) i18n: I18n,
     /// The card as stored.
     pub(crate) card: Card,
     /// The stored values at first, the rejected input after an error.
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     /// The image to show at first.
     pub(crate) preview: String,
     /// Shown while there is no image.
@@ -148,11 +157,9 @@ pub struct CardPage {
 impl CardPage {
     /// The question before deleting the card.
     fn delete_confirmation(&self) -> String {
-        match self.tags.linked.len() {
-            0 => "Delete this card?".into(),
-            1 => "Delete this card? 1 linked tag will be unlinked.".into(),
-            n => format!("Delete this card? {n} linked tags will be unlinked."),
-        }
+        let tags = self.tags.linked.len() as i64;
+        self.i18n
+            .t_args("card-delete-confirm", &[("tags", tags.into())])
     }
 }
 
@@ -204,6 +211,7 @@ impl CardTags {
 #[derive(Template, WebTemplate)]
 #[template(path = "cards/tags.html")]
 pub struct CardTagsPartial {
+    pub(crate) i18n: I18n,
     pub tags: CardTags,
     /// What the request just did, e.g. "Tag 04E1 linked." Replaces the page's
     /// notice; polling leaves it alone.

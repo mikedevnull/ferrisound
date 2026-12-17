@@ -21,6 +21,7 @@ use super::{
 use crate::{
     assets::is_fresh,
     error::WebError,
+    i18n::{I18n, Msg},
     lyrion::{CoverId, LyrionApi, LyrionClient, PlaybackRef},
     reader::{LiveReaders, Readers},
     routes::Page,
@@ -38,18 +39,20 @@ async fn unknown_tags(
 }
 
 async fn index(
+    i18n: I18n,
     query: Query<DoneQuery>,
     cards: Data<Cards>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
 ) -> Result<CardsPage, WebError> {
     let notice = match query.done() {
-        Some(Done::Deleted) => Some("Card deleted. Its tags are unknown now.".into()),
+        Some(Done::Deleted) => Some(i18n.t("notice-deleted")),
         _ => None,
     };
     Ok(CardsPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        i18n,
         notice,
         unknown_tags: unknown_tags(&cards, &readers, &live).await?,
         cards: cards.list().await?,
@@ -58,20 +61,27 @@ async fn index(
 
 /// htmx partial: the unknown tags banner of the cards page.
 async fn show_unknown_tags(
+    i18n: I18n,
     cards: Data<Cards>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
 ) -> Result<UnknownTagsPartial, WebError> {
     Ok(UnknownTagsPartial {
+        i18n,
         unknown_tags: unknown_tags(&cards, &readers, &live).await?,
     })
 }
 
 /// Choose an existing card for a tag.
-async fn link_tag_page(uid: Path<String>, cards: Data<Cards>) -> Result<LinkTagPage, WebError> {
+async fn link_tag_page(
+    i18n: I18n,
+    uid: Path<String>,
+    cards: Data<Cards>,
+) -> Result<LinkTagPage, WebError> {
     Ok(LinkTagPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        i18n,
         uid: parse_uid(&uid)?,
         cards: cards.list().await?,
     })
@@ -141,8 +151,9 @@ async fn find_image<L: LyrionApi>(lyrion: &L, playback: &PlaybackRef) -> Option<
 }
 
 async fn picker_page<L: LyrionApi>(
+    i18n: I18n,
     lyrion: &L,
-    heading: &'static str,
+    heading: Msg,
     cancel_url: String,
     retry_url: String,
     target: PickTarget,
@@ -151,6 +162,7 @@ async fn picker_page<L: LyrionApi>(
     PickerPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        i18n,
         heading,
         cancel_url,
         retry_url,
@@ -162,14 +174,16 @@ async fn picker_page<L: LyrionApi>(
 
 /// Step 1 of creating a card: choose what it plays.
 async fn new_card_picker<L: LyrionApi>(
+    i18n: I18n,
     query: Query<UidQuery>,
     lyrion: Data<L>,
 ) -> Result<PickerPage, WebError> {
     let uid = query.parse()?;
     let url = new_card_picker_url(uid.as_ref());
     Ok(picker_page(
+        i18n,
         lyrion.get_ref(),
-        "New card: choose a playlist",
+        Msg("picker-new-card"),
         "/cards/".into(),
         url,
         PickTarget::NewCard { uid },
@@ -177,12 +191,13 @@ async fn new_card_picker<L: LyrionApi>(
     .await)
 }
 
-fn new_card_page(form: CardForm, error: Option<&'static str>) -> NewCardPage {
+fn new_card_page(i18n: I18n, form: CardForm, error: Option<Msg>) -> NewCardPage {
     // An invalid UID is reported on save; until then, the picker drops it.
     let uid = form.validate_uid().ok().flatten();
     NewCardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        i18n,
         picker_url: new_card_picker_url(uid.as_ref()),
         preview: form
             .preview_url()
@@ -196,6 +211,7 @@ fn new_card_page(form: CardForm, error: Option<&'static str>) -> NewCardPage {
 
 /// Step 2 of creating a card: check the values copied from the pick.
 async fn new_card_form<L: LyrionApi>(
+    i18n: I18n,
     form: Query<CardForm>,
     lyrion: Data<L>,
 ) -> Either<NewCardPage, Redirect> {
@@ -211,12 +227,13 @@ async fn new_card_form<L: LyrionApi>(
             .await
             .unwrap_or_default();
     }
-    Either::Left(new_card_page(form, None))
+    Either::Left(new_card_page(i18n, form, None))
 }
 
 /// Create a card and open it. Invalid input gets the form back, prefilled
 /// and with an error message.
 async fn create_card(
+    i18n: I18n,
     form: Form<CardForm>,
     cards: Data<Cards>,
     covers: Data<Covers>,
@@ -226,7 +243,7 @@ async fn create_card(
         Ok(valid) => valid,
         Err(error) => {
             return Ok(Either::Right(
-                new_card_page(form, Some(error))
+                new_card_page(i18n, form, Some(error))
                     .customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
             ));
@@ -261,9 +278,10 @@ async fn card_tags(
 }
 
 fn card_page(
+    i18n: I18n,
     card: Card,
     form: CardForm,
-    error: Option<&'static str>,
+    error: Option<Msg>,
     tags: CardTags,
     notice: Option<String>,
 ) -> CardPage {
@@ -276,6 +294,7 @@ fn card_page(
     CardPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Cards,
+        i18n,
         preview,
         placeholder,
         card,
@@ -288,24 +307,25 @@ fn card_page(
 }
 
 /// The message for what just happened to a card.
-fn card_notice(done: Done, card: &Card, tags: &CardTags) -> Option<String> {
+fn card_notice(i18n: &I18n, done: Done, card: &Card, tags: &CardTags) -> Option<String> {
     Some(match done {
         Done::Created => match tags.linked.as_slice() {
-            [tag] => format!("Card created. Tag {} is linked to it.", tag.uid),
-            _ => "Card created.".into(),
+            [tag] => i18n.t_args("notice-created-linked", &[("uid", tag.uid.as_str().into())]),
+            _ => i18n.t("notice-created"),
         },
-        Done::Saved => "Changes saved.".into(),
-        Done::PlaylistChanged => format!(
-            "Playlist changed. The card now plays {}, and took its title.",
-            card.title
+        Done::Saved => i18n.t("notice-saved"),
+        Done::PlaylistChanged => i18n.t_args(
+            "notice-playlist-changed",
+            &[("card", card.title.as_str().into())],
         ),
-        Done::Linked => "Tag linked to this card.".into(),
+        Done::Linked => i18n.t("notice-linked"),
         Done::Deleted => return None,
     })
 }
 
 /// A card's page: edit it, change what it plays, delete it.
 async fn show_card(
+    i18n: I18n,
     id: Path<String>,
     query: Query<DoneQuery>,
     cards: Data<Cards>,
@@ -317,13 +337,14 @@ async fn show_card(
     let tags = card_tags(card.id, &cards, &readers, &live).await?;
     let notice = query
         .done()
-        .and_then(|done| card_notice(done, &card, &tags));
-    Ok(card_page(card, form, None, tags, notice))
+        .and_then(|done| card_notice(&i18n, done, &card, &tags));
+    Ok(card_page(i18n, card, form, None, tags, notice))
 }
 
 /// Save a card's title, subtitle and image, then show it again. Invalid input
 /// gets the form back, prefilled and with an error message.
 async fn update_card(
+    i18n: I18n,
     id: Path<String>,
     form: Form<CardForm>,
     cards: Data<Cards>,
@@ -337,7 +358,7 @@ async fn update_card(
         Ok(details) => details,
         Err(error) => {
             let tags = card_tags(card.id, &cards, &readers, &live).await?;
-            let page = card_page(card, form, Some(error), tags, None);
+            let page = card_page(i18n, card, form, Some(error), tags, None);
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -358,14 +379,16 @@ async fn update_card(
 
 /// Choose another playlist for a card.
 async fn card_picker<L: LyrionApi>(
+    i18n: I18n,
     id: Path<String>,
     cards: Data<Cards>,
     lyrion: Data<L>,
 ) -> Result<PickerPage, WebError> {
     let card = find_card(&cards, &id).await?;
     Ok(picker_page(
+        i18n,
         lyrion.get_ref(),
-        "Change playlist",
+        Msg("picker-change"),
         format!("/cards/{}", card.id),
         format!("/cards/{}/playlist", card.id),
         PickTarget::Card(card.id),
@@ -385,7 +408,9 @@ async fn update_playback<L: LyrionApi>(
     let id = parse_id(&id)?;
     // The picker submits these from hidden fields; anything invalid is a bug
     // or a tampered request, not something to correct in a form.
-    let mut pick = form.validate_pick().map_err(WebError::BadRequest)?;
+    let mut pick = form
+        .validate_pick()
+        .map_err(|error| WebError::BadRequest(error.0))?;
     if pick.image_url.is_none() {
         pick.image_url = find_image(lyrion.get_ref(), &pick.playback_ref).await;
     }
@@ -461,6 +486,7 @@ async fn delete_card(id: Path<String>, cards: Data<Cards>) -> Result<HttpRespons
 
 /// htmx partial: the tags section of a card's page.
 async fn show_card_tags(
+    i18n: I18n,
     id: Path<String>,
     cards: Data<Cards>,
     readers: Data<Readers>,
@@ -470,6 +496,7 @@ async fn show_card_tags(
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
         notice: None,
+        i18n,
     })
 }
 
@@ -486,6 +513,7 @@ fn parse_uid(uid: &str) -> Result<TagUid, WebError> {
 /// Link a tag to the card, moving it from another card if necessary.
 /// Responds with the updated tags section.
 async fn link_tag(
+    i18n: I18n,
     id: Path<String>,
     form: Form<LinkForm>,
     cards: Data<Cards>,
@@ -500,19 +528,29 @@ async fn link_tag(
         return Err(WebError::NotFound);
     }
     let notice = match previous {
-        None => format!("Tag {uid} linked."),
-        Some(previous) if previous.id == card.id => format!("Tag {uid} is already linked."),
-        Some(previous) => format!("Tag {uid} moved here from {}.", previous.title),
+        None => i18n.t_args("notice-tag-linked", &[("uid", uid.as_str().into())]),
+        Some(previous) if previous.id == card.id => {
+            i18n.t_args("notice-tag-already-linked", &[("uid", uid.as_str().into())])
+        }
+        Some(previous) => i18n.t_args(
+            "notice-tag-moved",
+            &[
+                ("uid", uid.as_str().into()),
+                ("card", previous.title.into()),
+            ],
+        ),
     };
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
         notice: Some(notice),
+        i18n,
     })
 }
 
 /// Unlink a tag from the card. Responds with the updated tags section.
 /// Succeeds if the tag isn't linked to it (anymore).
 async fn unlink_tag(
+    i18n: I18n,
     path: Path<(String, String)>,
     cards: Data<Cards>,
     readers: Data<Readers>,
@@ -524,34 +562,40 @@ async fn unlink_tag(
     let unlinked = cards.unlink(card.id, &uid).await?;
     Ok(CardTagsPartial {
         tags: card_tags(card.id, &cards, &readers, &live).await?,
-        notice: unlinked.then(|| format!("Tag {uid} unlinked. It is unknown now.")),
+        notice: unlinked
+            .then(|| i18n.t_args("notice-tag-unlinked", &[("uid", uid.as_str().into())])),
+        i18n,
     })
 }
 
 pub fn init_routes(config: &mut ServiceConfig) {
-    config.route("/cards", web::post().to(create_card)).service(
-        web::scope("/cards")
-            .route("/", web::get().to(index))
-            // Before `/{id}`, which would match them too.
-            .route("/new", web::get().to(new_card_picker::<LyrionClient>))
-            .route("/new/form", web::get().to(new_card_form::<LyrionClient>))
-            .route("/artwork/{id}", web::get().to(show_artwork))
-            .route("/unknown-tags", web::get().to(show_unknown_tags))
-            .route("/link/{uid}", web::get().to(link_tag_page))
-            .route("/link/{uid}", web::post().to(link_tag_to_card))
-            .route("/{id}", web::get().to(show_card))
-            .route("/{id}", web::post().to(update_card))
-            .route("/{id}", web::delete().to(delete_card))
-            .route("/{id}/cover", web::get().to(show_cover))
-            .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
-            .route(
-                "/{id}/playback",
-                web::post().to(update_playback::<LyrionClient>),
-            )
-            .route("/{id}/tags", web::get().to(show_card_tags))
-            .route("/{id}/tags", web::post().to(link_tag))
-            .route("/{id}/tags/{uid}", web::delete().to(unlink_tag)),
-    );
+    config
+        .route("/cards", web::post().to(create_card))
+        // Where switching the language on a rejected new card leads.
+        .route("/cards", web::get().to(async || Redirect::to("/cards/")))
+        .service(
+            web::scope("/cards")
+                .route("/", web::get().to(index))
+                // Before `/{id}`, which would match them too.
+                .route("/new", web::get().to(new_card_picker::<LyrionClient>))
+                .route("/new/form", web::get().to(new_card_form::<LyrionClient>))
+                .route("/artwork/{id}", web::get().to(show_artwork))
+                .route("/unknown-tags", web::get().to(show_unknown_tags))
+                .route("/link/{uid}", web::get().to(link_tag_page))
+                .route("/link/{uid}", web::post().to(link_tag_to_card))
+                .route("/{id}", web::get().to(show_card))
+                .route("/{id}", web::post().to(update_card))
+                .route("/{id}", web::delete().to(delete_card))
+                .route("/{id}/cover", web::get().to(show_cover))
+                .route("/{id}/playlist", web::get().to(card_picker::<LyrionClient>))
+                .route(
+                    "/{id}/playback",
+                    web::post().to(update_playback::<LyrionClient>),
+                )
+                .route("/{id}/tags", web::get().to(show_card_tags))
+                .route("/{id}/tags", web::post().to(link_tag))
+                .route("/{id}/tags/{uid}", web::delete().to(unlink_tag)),
+        );
 }
 
 #[cfg(test)]
@@ -565,7 +609,7 @@ mod tests {
 
     async fn render_picker(lyrion: MockLyrionApi, uid: &str) -> String {
         let query = Query(UidQuery { uid: uid.into() });
-        new_card_picker(query, Data::new(lyrion))
+        new_card_picker(I18n::default(), query, Data::new(lyrion))
             .await
             .unwrap()
             .render()
@@ -614,7 +658,7 @@ mod tests {
     #[tokio::test]
     async fn picker_rejects_an_invalid_uid() {
         let query = Query(UidQuery { uid: "nope".into() });
-        let result = new_card_picker(query, Data::new(MockLyrionApi::new())).await;
+        let result = new_card_picker(I18n::default(), query, Data::new(MockLyrionApi::new())).await;
         assert!(matches!(result, Err(WebError::BadRequest(_))));
     }
 
@@ -630,8 +674,9 @@ mod tests {
         let id = CardId::new();
 
         let html = picker_page(
+            I18n::default(),
             &lyrion,
-            "Change playlist",
+            Msg("picker-change"),
             String::new(),
             String::new(),
             PickTarget::Card(id),
@@ -657,7 +702,7 @@ mod tests {
             uid: "04E1".into(),
             ..CardForm::default()
         };
-        let html = new_card_page(form, None).render().unwrap();
+        let html = new_card_page(I18n::default(), form, None).render().unwrap();
         assert!(html.contains("04E1"), "{html}");
         assert!(html.contains("will be linked"), "{html}");
         assert!(html.contains(r#"name="uid" value="04E1""#), "{html}");
@@ -686,7 +731,9 @@ mod tests {
             let card = cards.get(id).await.unwrap().unwrap();
             let form = CardForm::from_card(&card);
             let tags = CardTags::new(id, cards.tags(id).await.unwrap(), vec![]);
-            let html = card_page(card, form, None, tags, None).render().unwrap();
+            let html = card_page(I18n::default(), card, form, None, tags, None)
+                .render()
+                .unwrap();
             let (_, rest) = html.split_once("hx-confirm=\"").unwrap();
             rest.split_once('"').unwrap().0.to_owned()
         };
@@ -713,8 +760,10 @@ mod tests {
             playback_ref: "playlist_id:7".into(),
             uid: String::new(),
         };
-        let html = new_card_page(form, Some("Nope.")).render().unwrap();
-        assert!(html.contains("alert-error") && html.contains("Nope."));
+        let html = new_card_page(I18n::default(), form, Some(Msg("card-title-too-long")))
+            .render()
+            .unwrap();
+        assert!(html.contains("alert-error") && html.contains("The title is too long."));
         assert!(html.contains(r#"value="&#34;Mix&#34;""#), "{html}");
         assert!(html.contains(r#"value="Side A""#), "{html}");
         assert!(html.contains(r#"value="nope""#), "{html}");

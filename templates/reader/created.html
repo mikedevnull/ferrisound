@@ -1,17 +1,19 @@
 {% extends "base.html" %}
 
-{% block title %}Reader added · ferrisound{% endblock %}
+{% block title %}{{ i18n.t("reader-added") }} · ferrisound{% endblock %}
+
+{# Switching the language reloads the page, which would lose the token. #}
+{% block language_menu %}{% endblock %}
 
 {% block content %}
 <div class="py-4">
-  <h1 class="text-xl font-semibold">Reader added</h1>
+  <h1 class="text-xl font-semibold">{{ i18n.t("reader-added") }}</h1>
 </div>
 
 <div class="card card-border mx-auto max-w-lg">
   <div class="card-body gap-4">
     <p>
-      <strong class="break-words">{{ label }}</strong> is registered. Enter this token in the reader's configuration so
-      it can connect.
+      {{ i18n.t_html("reader-added-text", [("reader", label.as_str().into())]) }}
     </p>
 
     <div role="alert" class="alert alert-warning">
@@ -20,21 +22,22 @@
         <path stroke-linecap="round" stroke-linejoin="round"
           d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
       </svg>
-      <span>Copy the token now. This is the only time it's shown, and it can't be retrieved later.</span>
+      <span>{{ i18n.t("token-once") }}</span>
     </div>
 
     <div>
-      <label class="label text-base-content font-medium mb-1" for="token">Token</label>
+      <label class="label text-base-content font-medium mb-1" for="token">{{ i18n.t("token") }}</label>
       <div class="join w-full">
         <input type="text" id="token" value="{{ token.as_str() }}" class="input join-item grow font-mono text-xs" readonly
           autocomplete="off" spellcheck="false" />
-        <button type="button" id="copy-token" class="btn btn-primary join-item">Copy</button>
+        <button type="button" id="copy-token" class="btn btn-primary join-item">{{ i18n.t("token-copy") }}</button>
       </div>
-      <p id="copy-status" role="status" class="text-sm mt-1 min-h-5"></p>
+      <p id="copy-status" role="status" data-copied="{{ i18n.t("token-copied") }}"
+        data-failed="{{ i18n.t("token-copy-failed") }}" class="text-sm mt-1 min-h-5"></p>
     </div>
 
     <div class="card-actions justify-end">
-      <a href="/readers/" class="btn">Done</a>
+      <a href="/readers/" class="btn">{{ i18n.t("done") }}</a>
     </div>
   </div>
 </div>
@@ -60,10 +63,10 @@
     input.addEventListener("focus", () => input.select());
     document.getElementById("copy-token").addEventListener("click", async () => {
       if (await copy()) {
-        status.textContent = "Token copied.";
+        status.textContent = status.dataset.copied;
       } else {
         input.select();
-        status.textContent = "Couldn't copy automatically. The token is selected, so copy it manually.";
+        status.textContent = status.dataset.failed;
       }
     });
   })();

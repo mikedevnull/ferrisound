@@ -15,12 +15,13 @@ use super::{
     store::{Reader, ReaderId, Readers},
     templates::{
         ConfigureReaderPage, NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial,
-        ReaderState, ReaderView, format_ago,
+        ReaderState, ReaderView,
     },
 };
 use crate::{
     cards::Cards,
     error::WebError,
+    i18n::{I18n, Msg},
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     playback::Playback,
     routes::Page,
@@ -40,22 +41,22 @@ pub struct ReaderForm {
 
 impl ReaderForm {
     /// The trimmed label, or a message for the user.
-    fn validate_label(&self) -> Result<&str, &'static str> {
+    fn validate_label(&self) -> Result<&str, Msg> {
         let label = self.label.trim();
         if label.is_empty() {
-            return Err("Enter a name for the reader.");
+            return Err(Msg("reader-name-required"));
         }
         if label.chars().count() > MAX_LABEL_CHARS {
-            return Err("The name is too long.");
+            return Err(Msg("reader-name-too-long"));
         }
         Ok(label)
     }
 
     /// The trimmed label and the player, or a message for the user.
-    fn validate(&self) -> Result<(&str, PlayerId), &'static str> {
+    fn validate(&self) -> Result<(&str, PlayerId), Msg> {
         let label = self.validate_label()?;
         if self.player_id.is_empty() {
-            return Err("Choose the player this reader controls.");
+            return Err(Msg("reader-player-required"));
         }
         Ok((label, PlayerId::new(&self.player_id)))
     }
@@ -73,7 +74,7 @@ async fn reader_state(
     if !live.is_online(now) {
         let elapsed = now.saturating_duration_since(live.last_seen);
         return Ok(ReaderState::Offline {
-            last_seen: Some(format_ago(elapsed)),
+            last_seen: Some(elapsed),
         });
     }
     let Some(uid) = live.tag else {
@@ -104,6 +105,7 @@ async fn reader_view(
 
 /// All readers. Also served as the site's start page.
 pub async fn index(
+    i18n: I18n,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
     cards: Data<Cards>,
@@ -116,14 +118,15 @@ pub async fn index(
     Ok(ReaderIndexPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         readers: views,
     })
 }
 
 /// Form for adding a reader. Still renders if Lyrion is unreachable, with
 /// a notice instead of the player list.
-async fn new_reader<L: LyrionApi>(lyrion: Data<L>) -> NewReaderPage {
-    new_reader_page(lyrion.get_ref(), ReaderForm::default(), None).await
+async fn new_reader<L: LyrionApi>(i18n: I18n, lyrion: Data<L>) -> NewReaderPage {
+    new_reader_page(i18n, lyrion.get_ref(), ReaderForm::default(), None).await
 }
 
 /// Lyrion's players sorted by name, or `None` if it can't be queried.
@@ -135,14 +138,16 @@ async fn sorted_players<L: LyrionApi>(lyrion: &L) -> Option<Vec<Player>> {
 }
 
 async fn new_reader_page<L: LyrionApi>(
+    i18n: I18n,
     lyrion: &L,
     form: ReaderForm,
-    error: Option<&'static str>,
+    error: Option<Msg>,
 ) -> NewReaderPage {
     let players = sorted_players(lyrion).await;
     NewReaderPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         lyrion_unavailable: players.is_none(),
         players: players.unwrap_or_default(),
         form,
@@ -154,6 +159,7 @@ async fn new_reader_page<L: LyrionApi>(
 /// Add a reader and show its token, which can't be retrieved afterwards.
 /// Invalid input gets the form back, prefilled and with an error message.
 async fn create_reader<L: LyrionApi>(
+    i18n: I18n,
     form: Form<ReaderForm>,
     readers: Data<Readers>,
     lyrion: Data<L>,
@@ -165,7 +171,7 @@ async fn create_reader<L: LyrionApi>(
     let (label, player_id) = match form.validate() {
         Ok(valid) => valid,
         Err(error) => {
-            let page = new_reader_page(lyrion.get_ref(), form, Some(error)).await;
+            let page = new_reader_page(i18n, lyrion.get_ref(), form, Some(error)).await;
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -176,6 +182,7 @@ async fn create_reader<L: LyrionApi>(
     let page = ReaderCreatedPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         label: reader.label,
         token,
     };
@@ -198,6 +205,7 @@ async fn find_reader(readers: &Readers, id: &str) -> Result<Reader, WebError> {
 
 /// Form for renaming a reader, changing its player, or deleting it.
 async fn configure_reader<L: LyrionApi>(
+    i18n: I18n,
     id: Path<String>,
     readers: Data<Readers>,
     lyrion: Data<L>,
@@ -207,14 +215,15 @@ async fn configure_reader<L: LyrionApi>(
         label: reader.label.clone(),
         player_id: reader.player_id.to_string(),
     };
-    Ok(configure_reader_page(lyrion.get_ref(), reader, form, None).await)
+    Ok(configure_reader_page(i18n, lyrion.get_ref(), reader, form, None).await)
 }
 
 async fn configure_reader_page<L: LyrionApi>(
+    i18n: I18n,
     lyrion: &L,
     reader: Reader,
     mut form: ReaderForm,
-    error: Option<&'static str>,
+    error: Option<Msg>,
 ) -> ConfigureReaderPage {
     let players = sorted_players(lyrion).await;
     // Without Lyrion the player can't be changed, so show the one that stays.
@@ -224,6 +233,7 @@ async fn configure_reader_page<L: LyrionApi>(
     ConfigureReaderPage {
         version: env!("CARGO_PKG_VERSION"),
         current_page: Page::Reader,
+        i18n,
         reader,
         lyrion_unavailable: players.is_none(),
         players: players.unwrap_or_default(),
@@ -236,6 +246,7 @@ async fn configure_reader_page<L: LyrionApi>(
 /// Save a reader's name and player, then go back to the list. The player is
 /// kept if none was submitted, which is the case while Lyrion is unreachable.
 async fn update_reader<L: LyrionApi>(
+    i18n: I18n,
     id: Path<String>,
     form: Form<ReaderForm>,
     readers: Data<Readers>,
@@ -246,7 +257,8 @@ async fn update_reader<L: LyrionApi>(
     let label = match form.validate_label() {
         Ok(label) => label,
         Err(error) => {
-            let page = configure_reader_page(lyrion.get_ref(), reader, form, Some(error)).await;
+            let page =
+                configure_reader_page(i18n, lyrion.get_ref(), reader, form, Some(error)).await;
             return Ok(Either::Right(
                 page.customize()
                     .with_status(StatusCode::UNPROCESSABLE_ENTITY),
@@ -284,6 +296,7 @@ async fn delete_reader(
 
 /// htmx partial: a single reader's status, for swapping into `#reader-{id}`.
 async fn reader_status(
+    i18n: I18n,
     id: Path<String>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
@@ -291,6 +304,7 @@ async fn reader_status(
 ) -> Result<ReaderPartial, WebError> {
     let reader = find_reader(&readers, &id).await?;
     Ok(ReaderPartial {
+        i18n,
         reader: reader_view(reader, &live, &cards, Instant::now()).await?,
     })
 }
@@ -333,7 +347,10 @@ mod tests {
     }
 
     async fn render(lyrion: MockLyrionApi) -> String {
-        new_reader(Data::new(lyrion)).await.render().unwrap()
+        new_reader(I18n::default(), Data::new(lyrion))
+            .await
+            .render()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -370,12 +387,17 @@ mod tests {
             player_id: "bb:bb".into(),
         };
 
-        let html = new_reader_page(&lyrion, form, Some("Nope."))
-            .await
-            .render()
-            .unwrap();
+        let html = new_reader_page(
+            I18n::default(),
+            &lyrion,
+            form,
+            Some(Msg("reader-name-too-long")),
+        )
+        .await
+        .render()
+        .unwrap();
 
-        assert!(html.contains("alert-error") && html.contains("Nope."));
+        assert!(html.contains("alert-error") && html.contains("The name is too long."));
         assert!(html.contains(r#"value="&#34;Den&#34;""#), "{html}");
         assert!(html.contains(r#"<option value="bb:bb" selected>"#));
         assert!(html.contains(r#"<option value="aa:aa">"#));
@@ -445,7 +467,7 @@ mod tests {
             label: "New name".into(),
             player_id: submitted_player_id.into(),
         };
-        configure_reader_page(&lyrion, reader, form, None)
+        configure_reader_page(I18n::default(), &lyrion, reader, form, None)
             .await
             .render()
             .unwrap()
@@ -490,7 +512,7 @@ mod tests {
         ));
         assert!(matches!(
             state(live(Some("04E1"), 300)).await,
-            ReaderState::Offline { last_seen: Some(s) } if s == "5 min ago"
+            ReaderState::Offline { last_seen: Some(s) } if s.as_secs() == 300
         ));
         assert!(matches!(state(live(None, 0)).await, ReaderState::Idle));
         assert!(matches!(
