@@ -1244,7 +1244,10 @@ async fn card_is_saved_even_if_its_image_cannot_be_fetched() {
             .text()
             .await
             .unwrap();
-        assert!(body.contains("couldn't be fetched"), "{image_url}: {body}");
+        assert!(
+            body.contains("image couldn&#39;t be fetched"),
+            "{image_url}: {body}"
+        );
     }
 }
 
@@ -1338,4 +1341,93 @@ async fn switching_to_unsupported_language_is_rejected() {
         .await
         .unwrap();
     assert_eq!(res.status(), 400);
+}
+
+/// `GET path` in German.
+async fn get_german(app: &common::TestApp, path: &str) -> String {
+    let res = reqwest::Client::new()
+        .get(format!("{}{path}", app.base_url))
+        .header("Cookie", "lang=de")
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success(), "{path}: {}", res.status());
+    res.text().await.unwrap()
+}
+
+#[tokio::test]
+async fn pages_and_partials_are_translated() {
+    let lyrion = common::FakeLyrion::spawn().unwrap();
+    let app = common::spawn_app_with_lyrion(&lyrion.url).await;
+    let auth = card_and_reader(&app).await;
+    let card = app.cards.list().await.unwrap()[0].id;
+    report(&app, Some(&auth), r#"{"tag": "FF"}"#).await;
+
+    for (path, expected) in [
+        ("/readers/", "Unbekannter Tag"),
+        ("/readers/new", "Lesegerät hinzufügen"),
+        ("/cards/", "Neue Karte"),
+        ("/cards/", "1 Tag"),
+        ("/cards/unknown-tags", "Karte erstellen"),
+        ("/cards/link/FF", "Wähle die Karte, die er abspielen soll."),
+        ("/cards/new", "Neue Karte: Playlist auswählen"),
+        (
+            &format!("/cards/{card}?done=saved"),
+            "Änderungen gespeichert.",
+        ),
+        (&format!("/cards/{card}/tags"), "Gerade auf Lesegeräten"),
+        (&format!("/cards/{card}/playlist"), "Playlists filtern"),
+    ] {
+        let body = get_german(&app, path).await;
+        assert!(body.contains(expected), "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn form_errors_are_translated() {
+    let app = common::spawn_app().await;
+    for (path, expected) in [
+        ("/cards", "Gib einen Titel für die Karte ein."),
+        ("/readers/", "Gib einen Namen für das Lesegerät ein."),
+    ] {
+        let res = reqwest::Client::new()
+            .post(format!("{}{path}", app.base_url))
+            .header("Cookie", "lang=de")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body("title=&label=&playback_ref=playlist_id%3A7")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+        let body = res.text().await.unwrap();
+        let (_, alert) = body.split_once("alert-error").expect("shows an error");
+        assert!(
+            alert.contains(&format!("<span>{expected}</span>")),
+            "{body}"
+        );
+    }
+}
+
+/// Switching the language loads the page again with GET.
+#[tokio::test]
+async fn switching_language_after_a_form_post() {
+    let app = common::spawn_app().await;
+    // A rejected new card was shown at `/cards`.
+    assert!(get(&app, "/cards").await.status().is_success());
+
+    // The token can't be shown again, so its page doesn't offer to switch.
+    let page = |path: &str, form: &'static str| {
+        reqwest::Client::new()
+            .post(format!("{}{path}", app.base_url))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+    };
+    let rejected = page("/readers/", "label=").await.unwrap();
+    assert!(rejected.text().await.unwrap().contains("/language"));
+    let created = page("/readers/", "label=Den&player_id=aa%3Abb")
+        .await
+        .unwrap();
+    assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+    assert!(!created.text().await.unwrap().contains("/language"));
 }

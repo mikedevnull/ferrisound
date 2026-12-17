@@ -9,7 +9,7 @@
     <label class="label text-base-content font-medium" for="title">{{ i18n.t("card-title") }}</label>
     <input type="text" id="title" name="title" value="{{ form.title }}" class="input validator w-full" required
       maxlength="{{ max_title_chars }}" autocomplete="off" />
-    <p class="validator-hint hidden">{{ i18n.t("card-title-hint") }}</p>
+    <p class="validator-hint hidden">{{ i18n.t("card-title-required") }}</p>
 
     <label class="label text-base-content font-medium mt-3" for="subtitle">{{ i18n.t("card-subtitle") }} <span class="opacity-60 font-normal">{{ i18n.t("optional") }}</span></label>
     <input type="text" id="subtitle" name="subtitle" value="{{ form.subtitle }}" class="input w-full" autocomplete="off" />

@@ -18,17 +18,16 @@
 
       {% if card.cover_missing() && error.is_none() %}
       <div role="status" class="alert alert-warning alert-soft">
-        <span>The image couldn't be fetched, so the card shows a placeholder. Check the image URL, or save again to
-          retry.</span>
+        <span>{{ i18n.t("card-image-missing") }}</span>
       </div>
       {% endif %}
 
       {% include "cards/_details.html" %}
 
       <div class="card-actions items-center mt-2">
-        <a href="/cards/{{ card.id }}/playlist" class="btn btn-ghost mr-auto">Change playlist</a>
-        <a href="/cards/" class="btn btn-ghost">Cancel</a>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <a href="/cards/{{ card.id }}/playlist" class="btn btn-ghost mr-auto">{{ i18n.t("picker-change") }}</a>
+        <a href="/cards/" class="btn btn-ghost">{{ i18n.t("cancel") }}</a>
+        <button type="submit" class="btn btn-primary">{{ i18n.t("save") }}</button>
       </div>
     </form>
   </div>
@@ -37,7 +36,7 @@
 
   <div class="flex justify-end">
     <button type="button" class="btn btn-error btn-outline" hx-delete="/cards/{{ card.id }}"
-      hx-confirm="{{ self.delete_confirmation() }}">Delete card</button>
+      hx-confirm="{{ self.delete_confirmation() }}">{{ i18n.t("card-delete") }}</button>
   </div>
 </div>
 {% endblock %}

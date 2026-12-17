@@ -119,6 +119,13 @@ pub struct Owner {
     pub title: String,
 }
 
+impl Owner {
+    /// The card's page.
+    pub fn url(&self) -> String {
+        format!("/cards/{}", self.id)
+    }
+}
+
 /// The values of a card that is about to be created.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewCard {

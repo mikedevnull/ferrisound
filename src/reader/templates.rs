@@ -6,7 +6,11 @@ use askama::Template;
 use askama_web::WebTemplate;
 
 use super::{routes::ReaderForm, store::Reader, token::ReaderToken};
-use crate::{i18n::I18n, lyrion::Player, routes::Page};
+use crate::{
+    i18n::{I18n, Msg},
+    lyrion::Player,
+    routes::Page,
+};
 
 /// A tag reader as shown in the UI.
 pub struct ReaderView {
@@ -28,16 +32,13 @@ impl ReaderView {
 
 /// How long ago something happened, e.g. "5 min ago". Coarse on purpose:
 /// it is only shown for readers that have been offline for over a minute.
-pub fn format_ago(elapsed: Duration) -> String {
+fn format_ago(i18n: &I18n, elapsed: Duration) -> String {
     let minutes = elapsed.as_secs() / 60;
     match minutes {
-        0 => "just now".into(),
-        1..60 => format!("{minutes} min ago"),
-        60..1440 => format!("{} h ago", minutes / 60),
-        _ => match minutes / 1440 {
-            1 => "1 day ago".into(),
-            days => format!("{days} days ago"),
-        },
+        0 => i18n.t("ago-now"),
+        1..60 => i18n.t_args("ago-minutes", &[("minutes", minutes.into())]),
+        60..1440 => i18n.t_args("ago-hours", &[("hours", (minutes / 60).into())]),
+        _ => i18n.t_args("ago-days", &[("days", (minutes / 1440).into())]),
     }
 }
 
@@ -45,9 +46,8 @@ pub fn format_ago(elapsed: Duration) -> String {
 pub enum ReaderState {
     /// Reader is not connected.
     Offline {
-        /// Human-readable, already formatted (e.g. "2 min ago").
-        /// `None` if unknown.
-        last_seen: Option<String>,
+        /// How long ago it last reported; `None` if unknown.
+        last_seen: Option<Duration>,
     },
     /// Connected, no tag on the reader.
     Idle,
@@ -83,24 +83,30 @@ impl ReaderState {
         }
     }
 
-    pub fn title(&self) -> &str {
+    pub fn title(&self, i18n: &I18n) -> Cow<'_, str> {
         match self {
-            Self::Offline { .. } => "Offline",
-            Self::Idle => "Idle",
-            Self::Active { title, .. } => title,
-            Self::UnknownTag { .. } => "Unknown tag",
+            Self::Offline { .. } => i18n.t("reader-offline").into(),
+            Self::Idle => i18n.t("reader-idle").into(),
+            Self::Active { title, .. } => title.as_str().into(),
+            Self::UnknownTag { .. } => i18n.t("unknown-tag").into(),
         }
     }
 
-    pub fn subtitle(&self) -> Cow<'_, str> {
+    pub fn subtitle(&self, i18n: &I18n) -> Cow<'_, str> {
         match self {
             Self::Offline {
                 last_seen: Some(last_seen),
-            } => format!("Last seen {last_seen}").into(),
-            Self::Offline { last_seen: None } => "Not connected".into(),
-            Self::Idle => "Waiting for a tag…".into(),
+            } => {
+                let ago = format_ago(i18n, *last_seen);
+                i18n.t_args("reader-last-seen", &[("ago", ago.into())])
+                    .into()
+            }
+            Self::Offline { last_seen: None } => i18n.t("reader-not-connected").into(),
+            Self::Idle => i18n.t("reader-waiting").into(),
             Self::Active { subtitle, .. } => subtitle.as_str().into(),
-            Self::UnknownTag { uid } => format!("UID {uid}").into(),
+            Self::UnknownTag { uid } => i18n
+                .t_args("reader-tag-uid", &[("uid", uid.as_str().into())])
+                .into(),
         }
     }
 
@@ -153,7 +159,7 @@ pub struct NewReaderPage {
     /// Values to prefill: empty at first, the rejected input after an error.
     pub(crate) form: ReaderForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     pub(crate) max_label_chars: usize,
 }
 
@@ -173,7 +179,7 @@ pub struct ConfigureReaderPage {
     /// Values to prefill: the stored ones at first, the rejected input after an error.
     pub(crate) form: ReaderForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     pub(crate) max_label_chars: usize,
 }
 
@@ -202,6 +208,7 @@ pub struct ReaderCreatedPage {
 #[derive(Template, WebTemplate)]
 #[template(path = "reader/_reader.html")]
 pub struct ReaderPartial {
+    pub(crate) i18n: I18n,
     pub reader: ReaderView,
 }
 
@@ -211,6 +218,7 @@ mod tests {
 
     fn render(state: ReaderState) -> String {
         ReaderPartial {
+            i18n: I18n::default(),
             reader: ReaderView {
                 id: "AB12".into(),
                 name: "Kitchen".into(),
@@ -224,7 +232,7 @@ mod tests {
     #[test]
     fn offline() {
         let html = render(ReaderState::Offline {
-            last_seen: Some("2 min ago".into()),
+            last_seen: Some(Duration::from_secs(125)),
         });
         assert!(html.contains("border-error border-dashed"));
         assert!(html.contains("status-error"));
@@ -284,14 +292,22 @@ mod tests {
 
     #[test]
     fn formats_ago() {
-        let min = |m: u64| format_ago(Duration::from_secs(m * 60));
-        assert_eq!(format_ago(Duration::from_secs(59)), "just now");
+        let en = I18n::default();
+        let min = |m: u64| format_ago(&en, Duration::from_secs(m * 60));
+        assert_eq!(min(0), "just now");
+        assert_eq!(format_ago(&en, Duration::from_secs(59)), "just now");
         assert_eq!(min(1), "1 min ago");
         assert_eq!(min(59), "59 min ago");
         assert_eq!(min(60), "1 h ago");
         assert_eq!(min(23 * 60 + 59), "23 h ago");
         assert_eq!(min(24 * 60), "1 day ago");
         assert_eq!(min(3 * 24 * 60), "3 days ago");
+
+        let de = I18n::for_code("de").unwrap();
+        let min = |m: u64| format_ago(&de, Duration::from_secs(m * 60));
+        assert_eq!(min(5), "vor 5 Min.");
+        assert_eq!(min(24 * 60), "vor 1 Tag");
+        assert_eq!(min(3 * 24 * 60), "vor 3 Tagen");
     }
 
     #[test]

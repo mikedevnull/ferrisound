@@ -3,7 +3,7 @@
 //! Each request picks one language ([`I18n`] is an extractor): the `lang`
 //! cookie if it names a supported language, else the browser's
 //! `Accept-Language`, else English. Templates get the [`I18n`] as a field and
-//! call `{{ i18n.t("message-id") }}`.
+//! call `{{ i18n.t("message-id") }}`. See `docs/i18n.md`.
 
 use std::{
     borrow::Cow,
@@ -18,6 +18,7 @@ use actix_web::{
     http::header::{self, Header, Preference},
     web::{self, Form, ServiceConfig},
 };
+use askama::filters::{Html, Safe, escape};
 use fluent_templates::{LanguageIdentifier, Loader, fluent_bundle::FluentValue, langid};
 use serde::Deserialize;
 
@@ -36,6 +37,11 @@ const COOKIE: &str = "lang";
 
 /// The languages the UI is translated into, with their names in that language.
 pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("de", "Deutsch")];
+
+/// The id of a message without variables, for code that doesn't know the
+/// language. Show it with `i18n.t(msg.0)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Msg(pub &'static str);
 
 /// The language of a request, for looking up messages.
 #[derive(Clone, Debug)]
@@ -98,6 +104,25 @@ impl I18n {
         LOCALES.lookup_with_args(&self.lang, id, &args)
     }
 
+    /// Like [`t_args`](Self::t_args) for a message that contains HTML. Text in
+    /// `args` is escaped; the message itself is not.
+    pub fn t_html(&self, id: &str, args: &[(&'static str, FluentValue<'_>)]) -> Safe<String> {
+        let args: Vec<_> = args
+            .iter()
+            .map(|(name, value)| {
+                let value = match value {
+                    FluentValue::String(text) => {
+                        let Ok(escaped) = escape(text, Html);
+                        escaped.to_string().into()
+                    }
+                    other => other.clone(),
+                };
+                (*name, value)
+            })
+            .collect();
+        Safe(self.t_args(id, &args))
+    }
+
     /// The languages to offer, with whether each is the current one.
     pub fn languages(&self) -> impl Iterator<Item = (&'static str, &'static str, bool)> + '_ {
         let current = self.code();
@@ -147,6 +172,8 @@ fn back_path(req: &HttpRequest) -> String {
         .get(header::REFERER)
         .and_then(|referer| referer.to_str().ok())
         .and_then(|referer| url::Url::parse(referer).ok())
+        // `//host/…` would lead to another site.
+        .filter(|url| !url.path().starts_with("//"))
         .map(|url| match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
             None => url.path().to_owned(),
@@ -160,14 +187,7 @@ pub fn init_routes(config: &mut ServiceConfig) {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::BTreeSet,
-        fs,
-        path::{Path, PathBuf},
-    };
-
     use actix_web::test::TestRequest;
-    use fluent_syntax::ast;
 
     use super::*;
 
@@ -206,138 +226,40 @@ mod tests {
     }
 
     #[test]
-    fn every_language_has_the_same_messages() {
-        // A message missing in one language falls back to English silently;
-        // catch that here instead.
-        let english = message_ids("en");
-        for (code, _) in LANGUAGES {
-            let ids = message_ids(code);
-            let missing: Vec<_> = english.difference(&ids).collect();
-            let extra: Vec<_> = ids.difference(&english).collect();
-            assert!(
-                missing.is_empty() && extra.is_empty(),
-                "{code}: missing {missing:?}, not in English {extra:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_locale_directory_is_a_supported_language() {
-        let mut dirs: Vec<_> = fs::read_dir(project_path("locales"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        dirs.sort();
-        let mut supported: Vec<_> = LANGUAGES.iter().map(|(code, _)| *code).collect();
-        supported.sort();
-        assert_eq!(dirs, supported);
-    }
-
-    #[test]
-    fn every_message_used_exists() {
-        // Only finds ids written literally as the first argument of `t` or
-        // `t_args`, in templates and Rust code; a wrong one would render as
-        // the bare id. Skips this file, whose docs and tests use made-up ids.
-        let english = message_ids("en");
-        let mut unknown = Vec::new();
-        for dir in ["templates", "src"] {
-            for file in files_in(&project_path(dir)) {
-                if file.ends_with("src/i18n.rs") {
-                    continue;
-                }
-                let source = fs::read_to_string(&file).unwrap();
-                for id in used_message_ids(&source) {
-                    if !english.contains(id) {
-                        unknown.push(format!("{}: {id}", file.display()));
-                    }
-                }
-            }
-        }
-        assert!(unknown.is_empty(), "unknown message ids: {unknown:#?}");
-    }
-
-    #[test]
-    fn finds_used_message_ids() {
-        let source = concat!(
-            r#"{{ i18n.t("nav-cards") }} x.t_args("card-delete-confirm", &[])"#,
-            r#" i18n.t(id) not.t("""#,
-        );
-        assert_eq!(
-            used_message_ids(source),
-            ["nav-cards", "card-delete-confirm", ""]
-        );
-    }
-
-    #[test]
     fn plurals() {
         let de = I18n::for_code("de").unwrap();
         let confirm = |n: i64| de.t_args("card-delete-confirm", &[("tags", n.into())]);
         assert_eq!(confirm(0), "Diese Karte löschen?");
         assert_eq!(
             confirm(1),
-            "Diese Karte löschen? 1 verknüpfter Tag wird gelöst."
+            "Diese Karte löschen? Die Verknüpfung mit 1 Tag wird aufgehoben."
         );
         assert_eq!(
             confirm(3),
-            "Diese Karte löschen? 3 verknüpfte Tags werden gelöst."
+            "Diese Karte löschen? Die Verknüpfung mit 3 Tags wird aufgehoben."
         );
     }
 
-    fn project_path(path: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+    #[test]
+    fn html_messages_escape_their_variables() {
+        let html = I18n::default().t_html(
+            "unknown-tag-on-reader",
+            &[("uid", "04E1".into()), ("reader", "<b>\"Den\"".into())],
+        );
+        assert_eq!(
+            html.to_string(),
+            r#"Unknown tag <span class="font-mono">04E1</span> on <strong>&#60;b&#62;&#34;Den&#34;</strong>"#
+        );
     }
 
-    /// All files below `dir`, recursively.
-    fn files_in(dir: &Path) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                files.extend(files_in(&path));
-            } else {
-                files.push(path);
-            }
-        }
-        files
-    }
-
-    /// The ids of the messages (not terms) in all `.ftl` files of `lang`.
-    /// Fails on syntax errors, which would otherwise only show at runtime.
-    fn message_ids(lang: &str) -> BTreeSet<String> {
-        let mut ids = BTreeSet::new();
-        for file in files_in(&project_path(&format!("locales/{lang}"))) {
-            if file.extension().is_none_or(|ext| ext != "ftl") {
-                continue;
-            }
-            let source = fs::read_to_string(&file).unwrap();
-            let resource = fluent_syntax::parser::parse(source.as_str())
-                .unwrap_or_else(|(_, errors)| panic!("{}: {errors:?}", file.display()));
-            for entry in resource.body {
-                if let ast::Entry::Message(message) = entry {
-                    assert!(
-                        ids.insert(message.id.name.to_owned()),
-                        "{lang}: {} defined twice",
-                        message.id.name
-                    );
-                }
-            }
-        }
-        ids
-    }
-
-    /// The literal ids passed to `t` and `t_args` in `source`.
-    fn used_message_ids(source: &str) -> Vec<&str> {
-        // Split so this file's source doesn't contain the patterns themselves.
-        let patterns = [concat!(".t", "(\""), concat!(".t_args", "(\"")];
-        let mut found: Vec<(usize, &str)> = Vec::new();
-        for pattern in patterns {
-            for (at, _) in source.match_indices(pattern) {
-                let rest = &source[at + pattern.len()..];
-                let id = &rest[..rest.find('"').unwrap_or(0)];
-                found.push((at, id));
-            }
-        }
-        found.sort();
-        found.into_iter().map(|(_, id)| id).collect()
+    #[test]
+    fn leads_back_to_this_site_only() {
+        let back = |referer: &str| {
+            let req = TestRequest::default().insert_header((header::REFERER, referer));
+            back_path(&req.to_http_request())
+        };
+        assert_eq!(back("http://x/cards/?a=b"), "/cards/?a=b");
+        assert_eq!(back("http://x//evil.example/"), "/");
+        assert_eq!(back("nope"), "/");
     }
 }

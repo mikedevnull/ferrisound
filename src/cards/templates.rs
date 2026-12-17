@@ -5,7 +5,10 @@ use askama_web::WebTemplate;
 use url::form_urlencoded;
 
 use super::{Card, CardId, CardSummary, Pick, TagUid, form::CardForm, on_readers::TagOnReader};
-use crate::{i18n::I18n, routes::Page};
+use crate::{
+    i18n::{I18n, Msg},
+    routes::Page,
+};
 
 /// All cards as a grid.
 #[derive(Template, WebTemplate)]
@@ -25,6 +28,7 @@ pub struct CardsPage {
 #[derive(Template, WebTemplate)]
 #[template(path = "cards/unknown_tags.html")]
 pub struct UnknownTagsPartial {
+    pub(crate) i18n: I18n,
     pub unknown_tags: Vec<TagOnReader>,
 }
 
@@ -55,7 +59,7 @@ pub struct PickerPage {
     pub(crate) version: &'static str,
     pub(crate) current_page: Page,
     pub(crate) i18n: I18n,
-    pub(crate) heading: &'static str,
+    pub(crate) heading: Msg,
     /// Where "Cancel" leads.
     pub(crate) cancel_url: String,
     /// This page again, for retrying after Lyrion was unreachable.
@@ -117,7 +121,7 @@ pub struct NewCardPage {
     /// The pick at first, the rejected input after an error.
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     /// The image to show at first.
     pub(crate) preview: String,
     /// Shown while there is no image.
@@ -139,7 +143,7 @@ pub struct CardPage {
     /// The stored values at first, the rejected input after an error.
     pub(crate) form: CardForm,
     /// Why the submitted form was rejected.
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<Msg>,
     /// The image to show at first.
     pub(crate) preview: String,
     /// Shown while there is no image.
@@ -207,6 +211,7 @@ impl CardTags {
 #[derive(Template, WebTemplate)]
 #[template(path = "cards/tags.html")]
 pub struct CardTagsPartial {
+    pub(crate) i18n: I18n,
     pub tags: CardTags,
     /// What the request just did, e.g. "Tag 04E1 linked." Replaces the page's
     /// notice; polling leaves it alone.

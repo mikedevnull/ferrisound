@@ -15,13 +15,13 @@ use super::{
     store::{Reader, ReaderId, Readers},
     templates::{
         ConfigureReaderPage, NewReaderPage, ReaderCreatedPage, ReaderIndexPage, ReaderPartial,
-        ReaderState, ReaderView, format_ago,
+        ReaderState, ReaderView,
     },
 };
 use crate::{
     cards::Cards,
     error::WebError,
-    i18n::I18n,
+    i18n::{I18n, Msg},
     lyrion::{LyrionApi, LyrionClient, Player, PlayerId},
     playback::Playback,
     routes::Page,
@@ -41,22 +41,22 @@ pub struct ReaderForm {
 
 impl ReaderForm {
     /// The trimmed label, or a message for the user.
-    fn validate_label(&self) -> Result<&str, &'static str> {
+    fn validate_label(&self) -> Result<&str, Msg> {
         let label = self.label.trim();
         if label.is_empty() {
-            return Err("Enter a name for the reader.");
+            return Err(Msg("reader-name-required"));
         }
         if label.chars().count() > MAX_LABEL_CHARS {
-            return Err("The name is too long.");
+            return Err(Msg("reader-name-too-long"));
         }
         Ok(label)
     }
 
     /// The trimmed label and the player, or a message for the user.
-    fn validate(&self) -> Result<(&str, PlayerId), &'static str> {
+    fn validate(&self) -> Result<(&str, PlayerId), Msg> {
         let label = self.validate_label()?;
         if self.player_id.is_empty() {
-            return Err("Choose the player this reader controls.");
+            return Err(Msg("reader-player-required"));
         }
         Ok((label, PlayerId::new(&self.player_id)))
     }
@@ -74,7 +74,7 @@ async fn reader_state(
     if !live.is_online(now) {
         let elapsed = now.saturating_duration_since(live.last_seen);
         return Ok(ReaderState::Offline {
-            last_seen: Some(format_ago(elapsed)),
+            last_seen: Some(elapsed),
         });
     }
     let Some(uid) = live.tag else {
@@ -141,7 +141,7 @@ async fn new_reader_page<L: LyrionApi>(
     i18n: I18n,
     lyrion: &L,
     form: ReaderForm,
-    error: Option<&'static str>,
+    error: Option<Msg>,
 ) -> NewReaderPage {
     let players = sorted_players(lyrion).await;
     NewReaderPage {
@@ -223,7 +223,7 @@ async fn configure_reader_page<L: LyrionApi>(
     lyrion: &L,
     reader: Reader,
     mut form: ReaderForm,
-    error: Option<&'static str>,
+    error: Option<Msg>,
 ) -> ConfigureReaderPage {
     let players = sorted_players(lyrion).await;
     // Without Lyrion the player can't be changed, so show the one that stays.
@@ -296,6 +296,7 @@ async fn delete_reader(
 
 /// htmx partial: a single reader's status, for swapping into `#reader-{id}`.
 async fn reader_status(
+    i18n: I18n,
     id: Path<String>,
     readers: Data<Readers>,
     live: Data<LiveReaders>,
@@ -303,6 +304,7 @@ async fn reader_status(
 ) -> Result<ReaderPartial, WebError> {
     let reader = find_reader(&readers, &id).await?;
     Ok(ReaderPartial {
+        i18n,
         reader: reader_view(reader, &live, &cards, Instant::now()).await?,
     })
 }
@@ -385,12 +387,17 @@ mod tests {
             player_id: "bb:bb".into(),
         };
 
-        let html = new_reader_page(I18n::default(), &lyrion, form, Some("Nope."))
-            .await
-            .render()
-            .unwrap();
+        let html = new_reader_page(
+            I18n::default(),
+            &lyrion,
+            form,
+            Some(Msg("reader-name-too-long")),
+        )
+        .await
+        .render()
+        .unwrap();
 
-        assert!(html.contains("alert-error") && html.contains("Nope."));
+        assert!(html.contains("alert-error") && html.contains("The name is too long."));
         assert!(html.contains(r#"value="&#34;Den&#34;""#), "{html}");
         assert!(html.contains(r#"<option value="bb:bb" selected>"#));
         assert!(html.contains(r#"<option value="aa:aa">"#));
@@ -505,7 +512,7 @@ mod tests {
         ));
         assert!(matches!(
             state(live(Some("04E1"), 300)).await,
-            ReaderState::Offline { last_seen: Some(s) } if s == "5 min ago"
+            ReaderState::Offline { last_seen: Some(s) } if s.as_secs() == 300
         ));
         assert!(matches!(state(live(None, 0)).await, ReaderState::Idle));
         assert!(matches!(
