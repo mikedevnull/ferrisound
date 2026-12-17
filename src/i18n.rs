@@ -186,6 +186,9 @@ pub fn init_routes(config: &mut ServiceConfig) {
 }
 
 #[cfg(test)]
+mod checks;
+
+#[cfg(test)]
 mod tests {
     use actix_web::test::TestRequest;
 

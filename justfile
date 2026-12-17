@@ -75,7 +75,7 @@ e2e *args:
 
 # Rerun tests on every change
 test-watch:
-    watchexec --clear --watch src --watch templates --watch tests --watch migrations --watch crates -- cargo test --workspace
+    watchexec --clear --watch src --watch templates --watch locales --watch tests --watch migrations --watch crates -- cargo test --workspace
 
 # Everything CI checks: format, lint, sqlx cache, tests, e2e
 ci: assets
