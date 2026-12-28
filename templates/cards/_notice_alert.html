@@ -5,7 +5,7 @@
     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
   </svg>
   <span class="grow">{{ notice }}</span>
-  <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="Dismiss"
+  <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="{{ i18n.t("notice-dismiss") }}"
     onclick="this.closest('[role=status]').remove()">✕</button>
 </div>
 {% endif %}

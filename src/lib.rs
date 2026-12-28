@@ -10,6 +10,7 @@ pub mod config;
 pub mod db;
 mod download;
 mod error;
+mod i18n;
 pub mod lyrion;
 pub mod playback;
 pub mod reader;

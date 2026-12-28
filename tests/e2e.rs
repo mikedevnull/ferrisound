@@ -319,3 +319,31 @@ async fn card_image_preview_and_stored_cover() -> Result<(), Box<dyn std::error:
     browser.close().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn switching_the_language() -> Result<(), Box<dyn std::error::Error>> {
+    let app = common::spawn_app().await;
+    let cards_url = format!("{}/cards/", app.base_url);
+
+    let pw = Playwright::launch().await?;
+    let browser = pw.chromium().launch().await?;
+    let page = browser.new_page().await?;
+    page.goto(&cards_url, None).await?;
+    let heading = page.locator("h1.text-xl");
+    expect(heading.clone()).to_have_text("Cards").await?;
+
+    // The menu keeps the page, and the choice lasts on the next one.
+    page.locator("header summary").click(None).await?;
+    page.locator("header button:text-is('Deutsch')")
+        .click(None)
+        .await?;
+    expect(heading.clone()).to_have_text("Karten").await?;
+    expect_page(&page).to_have_url(&cards_url).await?;
+    page.locator("header a:text-is('Lesegeräte')")
+        .click(None)
+        .await?;
+    expect(heading).to_have_text("Lesegeräte").await?;
+
+    browser.close().await?;
+    Ok(())
+}

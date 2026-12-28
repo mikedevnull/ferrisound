@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Cards · ferrisound{% endblock %}
+{% block title %}{{ i18n.t("cards-title") }} · ferrisound{% endblock %}
 
 {% block content %}
 <div class="flex items-center justify-between py-4">
-  <h1 class="text-xl font-semibold">Cards</h1>
+  <h1 class="text-xl font-semibold">{{ i18n.t("cards-title") }}</h1>
   <a class="btn btn-primary" href="/cards/new"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none"
       viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
       <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-    </svg>New card</a>
+    </svg>{{ i18n.t("card-new") }}</a>
 </div>
 
 {% include "cards/_notice.html" %}
@@ -19,14 +19,14 @@
 <div class="hero py-16 bg-base-300 rounded">
   <div class="hero-content text-center">
     <div>
-      <h2 class="text-2xl font-bold">No cards yet.</h2>
-      <p class="opacity-60 mb-4">A card says what to play. Link tags to it, and putting one on a reader plays it.</p>
-      <a class="btn btn-primary" href="/cards/new">New card</a>
+      <h2 class="text-2xl font-bold">{{ i18n.t("cards-empty") }}</h2>
+      <p class="opacity-60 mb-4">{{ i18n.t("cards-empty-hint") }}</p>
+      <a class="btn btn-primary" href="/cards/new">{{ i18n.t("card-new") }}</a>
     </div>
   </div>
 </div>
 {% else %}
-<ul class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4" aria-label="Cards">
+<ul class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4" aria-label="{{ i18n.t("cards-title") }}">
   {% for card in cards %}
   <li>
     <a href="/cards/{{ card.id }}"
@@ -41,7 +41,7 @@
         {% endif %}
         <div class="mt-1">
           <span class="badge badge-sm {% if card.tag_count == 0 %}badge-ghost{% else %}badge-primary badge-soft{% endif %}">
-            {%- if card.tag_count == 1 %}1 tag{% else %}{{ card.tag_count }} tags{% endif -%}
+            {{- i18n.t_args("card-tag-count", [("tags", card.tag_count.into())]) -}}
           </span>
         </div>
       </div>

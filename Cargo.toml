@@ -38,6 +38,7 @@ askama_web = { version = "0.16", features = ["actix-web-4"] }
 base64 = "0.23"
 config = { version = "0.15", default-features = false, features = ["toml"] }
 dotenvy = "0.15"
+fluent-templates = "0.15.1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
@@ -56,6 +57,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+fluent-syntax = "0.12"
 mockall = "0.15.0"
 playwright-rs = "0.22"
 # examples/reader-sim.rs

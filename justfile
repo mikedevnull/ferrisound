@@ -47,7 +47,7 @@ dev:
     extra=""
     for f in ferrisound.toml .env; do [ -f "$f" ] && extra="$extra --watch $f"; done
     watchexec --restart --clear --stop-timeout 5s --no-vcs-ignore \
-        --watch src --watch templates --watch static --watch migrations \
+        --watch src --watch templates --watch locales --watch static --watch migrations \
         --watch crates --watch Cargo.toml $extra \
         -- cargo run
 
@@ -75,7 +75,7 @@ e2e *args:
 
 # Rerun tests on every change
 test-watch:
-    watchexec --clear --watch src --watch templates --watch tests --watch migrations --watch crates -- cargo test --workspace
+    watchexec --clear --watch src --watch templates --watch locales --watch tests --watch migrations --watch crates -- cargo test --workspace
 
 # Everything CI checks: format, lint, sqlx cache, tests, e2e
 ci: assets

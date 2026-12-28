@@ -1,14 +1,14 @@
-{# Unknown tags on readers right now. Expects `unknown_tags: Vec<TagOnReader>` in
-   scope. Stays in the page while empty, so it keeps polling. #}
+{# Unknown tags on readers right now. Expects `unknown_tags: Vec<TagOnReader>` and
+   `i18n` in scope. Stays in the page while empty, so it keeps polling. #}
 <div id="unknown-tags" hx-get="/cards/unknown-tags" hx-trigger="every 3s" hx-swap="outerHTML">
   {% if !unknown_tags.is_empty() %}
-  <ul class="flex flex-col gap-2 mb-4" aria-label="Unknown tags">
+  <ul class="flex flex-col gap-2 mb-4" aria-label="{{ i18n.t("unknown-tags") }}">
     {% for tag in unknown_tags %}
     <li role="status" class="alert alert-info alert-soft flex flex-wrap">
-      <span class="grow">Unknown tag <span class="font-mono">{{ tag.uid }}</span> on <strong>{{ tag.reader }}</strong></span>
-      <span class="flex gap-2">
-        <a href="/cards/new?uid={{ tag.uid }}" class="btn btn-sm btn-primary">Create card</a>
-        <a href="/cards/link/{{ tag.uid }}" class="btn btn-sm">Link to existing card</a>
+      <span class="grow">{{ i18n.t_html("unknown-tag-on-reader", [("uid", tag.uid.as_str().into()), ("reader", tag.reader.as_str().into())]) }}</span>
+      <span class="flex flex-wrap gap-2">
+        <a href="/cards/new?uid={{ tag.uid }}" class="btn btn-sm btn-primary">{{ i18n.t("create-card") }}</a>
+        <a href="/cards/link/{{ tag.uid }}" class="btn btn-sm">{{ i18n.t("unknown-tag-link") }}</a>
       </span>
     </li>
     {% endfor %}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Configure {{ reader.label }} · ferrisound{% endblock %}
+{% block title %}{{ i18n.t_args("reader-configure-title", [("reader", reader.label.as_str().into())]) }} · ferrisound{% endblock %}
 
 {% block content %}
 <div class="py-4">
-  <h1 class="text-xl font-semibold break-words">Configure {{ reader.label }}</h1>
+  <h1 class="text-xl font-semibold break-words">{{ i18n.t_args("reader-configure-title", [("reader", reader.label.as_str().into())]) }}</h1>
 </div>
 
 <div class="card card-border mx-auto max-w-lg">
@@ -16,7 +16,7 @@
         <path stroke-linecap="round" stroke-linejoin="round"
           d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
       </svg>
-      <span>{{ error }}</span>
+      <span>{{ i18n.t(error.0) }}</span>
     </div>
     {% endif %}
 
@@ -27,52 +27,50 @@
         <path stroke-linecap="round" stroke-linejoin="round"
           d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
       </svg>
-      <span>The Lyrion server can't be reached, so the player can't be changed right now. You can still rename the
-        reader.</span>
+      <span>{{ i18n.t("reader-player-locked") }}</span>
     </div>
     {% endif %}
 
     <fieldset class="fieldset gap-1">
-      <legend class="fieldset-legend sr-only">Reader details</legend>
+      <legend class="fieldset-legend sr-only">{{ i18n.t("reader-details") }}</legend>
 
-      <label class="label text-base-content font-medium" for="label">Name</label>
+      <label class="label text-base-content font-medium" for="label">{{ i18n.t("reader-name") }}</label>
       <input type="text" id="label" name="label" value="{{ form.label }}" class="input validator w-full" required
         maxlength="{{ max_label_chars }}" autocomplete="off" />
-      <p class="validator-hint hidden">Enter a name for the reader.</p>
+      <p class="validator-hint hidden">{{ i18n.t("reader-name-required") }}</p>
 
-      <label class="label text-base-content font-medium mt-3" for="player_id">Player</label>
+      <label class="label text-base-content font-medium mt-3" for="player_id">{{ i18n.t("reader-player") }}</label>
       {# A disabled field isn't submitted, which keeps the stored player. #}
       <select id="player_id" name="player_id" class="select w-full" autocomplete="off" {% if lyrion_unavailable
         %}disabled{% endif %}>
         {% if !self.selected_player_listed() %}
-        <option value="{{ form.player_id }}" selected>{{ form.player_id }}{% if !lyrion_unavailable %} (not known to Lyrion){% endif %}</option>
+        <option value="{{ form.player_id }}" selected>{% if lyrion_unavailable %}{{ form.player_id }}{% else %}{{ i18n.t_args("reader-player-unknown", [("player", form.player_id.as_str().into())]) }}{% endif %}</option>
         {% endif %}
         {% for player in players %}
-        <option value="{{ player.id }}" {%- if player.id.as_str() == form.player_id %} selected{% endif %}>{{ player.name }}{% if !player.connected %} (offline){% endif %}</option>
+        <option value="{{ player.id }}" {%- if player.id.as_str() == form.player_id %} selected{% endif %}>{% if player.connected %}{{ player.name }}{% else %}{{ i18n.t_args("reader-player-offline", [("player", player.name.as_str().into())]) }}{% endif %}</option>
         {% endfor %}
       </select>
-      <p class="label">Scanning a tag on this reader starts playback here.</p>
+      <p class="label whitespace-normal">{{ i18n.t("reader-player-hint") }}</p>
     </fieldset>
 
     <div class="card-actions items-center mt-2">
       <button type="button" class="btn btn-error btn-outline mr-auto"
-        onclick="document.getElementById('delete-reader').showModal()">Delete reader</button>
-      <a href="/readers/" class="btn btn-ghost">Cancel</a>
-      <button type="submit" class="btn btn-primary">Save</button>
+        onclick="document.getElementById('delete-reader').showModal()">{{ i18n.t("reader-delete") }}</button>
+      <a href="/readers/" class="btn btn-ghost">{{ i18n.t("cancel") }}</a>
+      <button type="submit" class="btn btn-primary">{{ i18n.t("save") }}</button>
     </div>
   </form>
 </div>
 
 <dialog id="delete-reader" class="modal" aria-labelledby="delete-reader-title">
   <div class="modal-box">
-    <h2 id="delete-reader-title" class="text-lg font-bold break-words">Delete {{ reader.label }}?</h2>
-    <p class="py-4">Its token stops working, so the device can't connect anymore. To use it again, you'll have to add it
-      as a new reader.</p>
+    <h2 id="delete-reader-title" class="text-lg font-bold break-words">{{ i18n.t_args("reader-delete-title", [("reader", reader.label.as_str().into())]) }}</h2>
+    <p class="py-4">{{ i18n.t("reader-delete-text") }}</p>
     <div class="modal-action">
-      <form method="dialog"><button class="btn btn-ghost">Cancel</button></form>
-      <button type="button" class="btn btn-error" hx-delete="/readers/{{ reader.id }}">Delete</button>
+      <form method="dialog"><button class="btn btn-ghost">{{ i18n.t("cancel") }}</button></form>
+      <button type="button" class="btn btn-error" hx-delete="/readers/{{ reader.id }}">{{ i18n.t("reader-delete-submit") }}</button>
     </div>
   </div>
-  <form method="dialog" class="modal-backdrop"><button tabindex="-1">Close</button></form>
+  <form method="dialog" class="modal-backdrop"><button tabindex="-1">{{ i18n.t("dialog-close") }}</button></form>
 </dialog>
 {% endblock %}

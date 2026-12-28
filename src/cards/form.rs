@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use super::{Card, CoverSource, NewCard, Pick, TagUid};
-use crate::lyrion::PlaybackRef;
+use crate::{i18n::Msg, lyrion::PlaybackRef};
 
 pub const MAX_TITLE_CHARS: usize = 100;
 
@@ -41,17 +41,17 @@ impl CardForm {
     }
 
     /// Title, subtitle and image, or a message for the user.
-    pub fn validate_details(&self) -> Result<Details<'_>, &'static str> {
+    pub fn validate_details(&self) -> Result<Details<'_>, Msg> {
         let title = self.title.trim();
         if title.is_empty() {
-            return Err("Enter a title for the card.");
+            return Err(Msg("card-title-required"));
         }
         if title.chars().count() > MAX_TITLE_CHARS {
-            return Err("The title is too long.");
+            return Err(Msg("card-title-too-long"));
         }
         let image_url = non_empty(&self.image_url);
         if image_url.is_some_and(|url| CoverSource::parse(url).is_none()) {
-            return Err("The image URL must start with http:// or https://.");
+            return Err(Msg("card-image-url-invalid"));
         }
         Ok(Details {
             title,
@@ -61,23 +61,20 @@ impl CardForm {
     }
 
     /// The tag to link, if any, or a message for the user.
-    pub fn validate_uid(&self) -> Result<Option<TagUid>, &'static str> {
+    pub fn validate_uid(&self) -> Result<Option<TagUid>, Msg> {
         match self.uid.trim() {
             "" => Ok(None),
-            uid => uid
-                .parse()
-                .map(Some)
-                .map_err(|_| "The tag's UID is invalid."),
+            uid => uid.parse().map(Some).map_err(|_| Msg("card-uid-invalid")),
         }
     }
 
     /// Everything needed to create a card, or a message for the user.
-    pub fn validate_new(&self) -> Result<(NewCard, Option<TagUid>), &'static str> {
+    pub fn validate_new(&self) -> Result<(NewCard, Option<TagUid>), Msg> {
         let details = self.validate_details()?;
         let uid = self.validate_uid()?;
         let playback_ref = self.playback_ref.trim();
         if playback_ref.is_empty() {
-            return Err("Choose what the card plays.");
+            return Err(Msg("card-playback-required"));
         }
         let card = NewCard {
             title: details.title.to_owned(),
@@ -89,7 +86,7 @@ impl CardForm {
     }
 
     /// A pick as submitted by the picker, validated like a new card.
-    pub fn validate_pick(&self) -> Result<Pick, &'static str> {
+    pub fn validate_pick(&self) -> Result<Pick, Msg> {
         let (card, _) = self.validate_new()?;
         Ok(Pick {
             playback_ref: card.playback_ref,
