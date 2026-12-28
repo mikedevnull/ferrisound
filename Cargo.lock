@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "actix-web-livereload"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actix-web",
 ]
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "ferrisound"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actix-web",
  "actix-web-livereload",
